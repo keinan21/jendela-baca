@@ -15,7 +15,7 @@ object Translator {
 
     private fun http(url: String, body: String? = null): String {
         var last: Exception? = null
-        repeat(3) { attempt ->
+        repeat(2) { attempt ->
             try {
                 val c = URL(url).openConnection() as HttpURLConnection
                 c.connectTimeout = 12000; c.readTimeout = 20000
@@ -27,7 +27,7 @@ object Translator {
                 }
                 if (c.responseCode != 200) throw Exception("HTTP ${c.responseCode}")
                 return c.inputStream.bufferedReader().use { it.readText() }
-            } catch (e: Exception) { last = e; Thread.sleep(500L + attempt * 700L) }
+            } catch (e: Exception) { last = e; Thread.sleep(400L) }
         }
         throw last ?: Exception("gagal")
     }
@@ -40,6 +40,17 @@ object Translator {
         return sb.toString()
     }
 
+    private val net = Executors.newFixedThreadPool(4)
+
+    /** Satu permintaan untuk banyak teks sekaligus; urutan hasil selalu sama dengan urutan teks. */
+    private fun googleMany(texts: List<String>, sl: String, tl: String): List<String> {
+        val body = texts.joinToString("&") { "q=" + URLEncoder.encode(it, "UTF-8") }
+        val raw = http("https://translate.googleapis.com/translate_a/t?client=gtx&sl=$sl&tl=$tl&dt=t", body)
+        val a = JSONArray(raw)
+        if (a.length() != texts.size) throw Exception("jumlah hasil tidak cocok")
+        return List(a.length()) { i -> val x = a.get(i); if (x is JSONArray) x.optString(0) else x.toString() }
+    }
+
     /** Menerjemahkan banyak teks sekaligus. Hasil null berarti gagal. */
     fun translate(texts: List<String>, sl: String = "auto", tl: String = "id"): List<String?> {
         val out = arrayOfNulls<String>(texts.size)
@@ -48,19 +59,23 @@ object Translator {
         val groups = ArrayList<List<Int>>(); var g = ArrayList<Int>(); var len = 0
         for (i in need) {
             val l = texts[i].length
-            if (g.isNotEmpty() && (len + l > 2800 || g.size >= 60)) { groups.add(g); g = ArrayList(); len = 0 }
-            g.add(i); len += l + 2
+            if (g.isNotEmpty() && (len + l > 4500 || g.size >= 100)) { groups.add(g); g = ArrayList(); len = 0 }
+            g.add(i); len += l + 3
         }
         if (g.isNotEmpty()) groups.add(g)
-        for (grp in groups) {
-            var res: List<String>? = null
-            if (grp.size > 1) try {
-                val parts = google(grp.joinToString("\n\n") { texts[it].replace(Regex("\\s+"), " ") }, sl, tl).split(Regex("\\n\\s*\\n")).map { it.trim() }
-                if (parts.size == grp.size) res = parts
-            } catch (_: Exception) {}
-            val rs: List<String> = res ?: grp.map { try { google(texts[it], sl, tl) } catch (_: Exception) { "" } }
-            grp.forEachIndexed { k, i -> val r = rs[k]; if (r.isNotEmpty()) { out[i] = r; cache.put("$sl>$tl|${texts[i]}", r) } }
+        // kelompok dikirim bersamaan supaya cepat
+        val jobs = groups.map { grp ->
+            net.submit {
+                val rs: List<String> = try { googleMany(grp.map { texts[it] }, sl, tl) }
+                    catch (e: Exception) {
+                        // dibatasi Google (terlalu banyak permintaan): tunggu sebentar, jangan dipecah per teks
+                        if (e.message?.contains("429") == true) { Thread.sleep(1500); try { googleMany(grp.map { texts[it] }, sl, tl) } catch (_: Exception) { emptyList() } }
+                        else grp.map { try { google(texts[it], sl, tl) } catch (_: Exception) { "" } }
+                    }
+                grp.forEachIndexed { k, i -> val r = rs.getOrNull(k) ?: ""; if (r.isNotEmpty()) { out[i] = r; cache.put("$sl>$tl|${texts[i]}", r) } }
+            }
         }
+        jobs.forEach { try { it.get() } catch (_: Exception) {} }
         return out.toList()
     }
 

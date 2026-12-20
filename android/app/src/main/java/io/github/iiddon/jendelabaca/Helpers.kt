@@ -6,6 +6,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
@@ -13,6 +14,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.PixelCopy
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.TextView
@@ -64,64 +66,99 @@ class Speaker(ctx: Context, private val onEnd: (String, Boolean) -> Unit) : Text
 class ScreenTranslator(private val act: Activity, private val overlay: FrameLayout) {
     private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     @Volatile private var busy = false
-    val showing get() = overlay.childCount > 0
+    private var boxes = 0
+    val showing get() = boxes > 0
+    private var banner: TextView? = null
+    private val hideBanner = Runnable { banner?.let { overlay.removeView(it) }; banner = null; if (overlay.childCount == 0) overlay.visibility = View.GONE }
 
-    fun clear() { main.post { overlay.removeAllViews(); overlay.visibility = View.GONE } }
+    fun clear() { main.post { boxes = 0; main.removeCallbacks(hideBanner); banner = null; overlay.removeAllViews(); overlay.visibility = View.GONE } }
+
+    /** Pesan kecil di atas layar (lebih andal daripada Toast di beberapa HP). */
+    private fun status(msg: String, autoHideMs: Long = 0) = main.post {
+        val b = banner ?: TextView(act).also { t ->
+            t.setTextColor(Color.WHITE); t.textSize = 14f
+            val p = act.dp(12f).toInt(); t.setPadding(p * 2, p, p * 2, p)
+            t.background = GradientDrawable().apply { setColor(Color.argb(230, 20, 26, 51)); cornerRadius = act.dp(20f) }
+            val lp = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
+            lp.topMargin = act.dp(14f).toInt()
+            overlay.addView(t, lp); banner = t
+        }
+        b.text = msg
+        overlay.visibility = View.VISIBLE
+        main.removeCallbacks(hideBanner)
+        if (autoHideMs > 0) main.postDelayed(hideBanner, autoHideMs)
+    }
+
+    private fun capture(target: View, cb: (Bitmap?) -> Unit) {
+        val w = target.width; val h = target.height
+        if (w <= 0 || h <= 0) { cb(null); return }
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val loc = IntArray(2); target.getLocationInWindow(loc)
+        try {
+            // PixelCopy mengambil piksel yang benar-benar tampil di layar (gambar, kanvas, video)
+            PixelCopy.request(act.window, Rect(loc[0], loc[1], loc[0] + w, loc[1] + h), bmp, { r ->
+                if (r == PixelCopy.SUCCESS) cb(bmp) else cb(drawFallback(target, bmp))
+            }, main)
+        } catch (e: Exception) { cb(drawFallback(target, bmp)) }
+    }
+    private fun drawFallback(target: View, bmp: Bitmap): Bitmap? = try { target.draw(Canvas(bmp)); bmp } catch (e: Exception) { null }
 
     fun run(target: View) {
-        if (busy) return
+        if (busy) { status("Masih membaca tulisan…", 1500); return }
         if (showing) { clear(); return }
         busy = true
-        act.toast("Membaca tulisan di layar…")
-        val bmp: Bitmap
-        try {
-            bmp = Bitmap.createBitmap(target.width, target.height, Bitmap.Config.ARGB_8888)
-            target.draw(Canvas(bmp))
-        } catch (e: Exception) { busy = false; act.toast("Layar tidak bisa dibaca"); return }
-        recognizer.process(InputImage.fromBitmap(bmp, 0))
-            .addOnSuccessListener { text ->
-                val blocks = text.textBlocks.filter { b -> b.boundingBox != null && b.text.count { it.isLetter() } >= 2 }
-                if (blocks.isEmpty()) { busy = false; act.toast("Tidak ada tulisan yang terbaca"); return@addOnSuccessListener }
-                val texts = blocks.map { b -> b.lines.joinToString(" ") { it.text }.replace(Regex("-\\s+(?=[a-z])"), "") }
-                Translator.pool.execute {
-                    val res = try { Translator.translate(texts, "auto", "id") } catch (e: Exception) { List(texts.size) { null } }
-                    main.post {
-                        busy = false
-                        overlay.removeAllViews()
-                        var shown = 0
-                        blocks.forEachIndexed { i, b ->
-                            val r = res[i] ?: return@forEachIndexed
-                            val box = b.boundingBox!!
-                            val pad = act.dp(3f).toInt()
-                            val tv = TextView(act)
-                            tv.text = r
-                            tv.setTextColor(Color.BLACK)
-                            tv.gravity = Gravity.CENTER
-                            tv.setPadding(pad, pad, pad, pad)
-                            tv.background = GradientDrawable().apply { setColor(Color.argb(245, 255, 255, 255)); cornerRadius = act.dp(6f); setStroke(1, Color.argb(60, 0, 0, 0)) }
-                            tv.setAutoSizeTextTypeUniformWithConfiguration(6, 22, 1, TypedValue.COMPLEX_UNIT_SP)
-                            val lp = FrameLayout.LayoutParams(box.width() + pad * 2, maxOf(box.height() + pad * 2, act.dp(18f).toInt()))
-                            lp.leftMargin = maxOf(0, box.left - pad); lp.topMargin = maxOf(0, box.top - pad)
-                            tv.setOnClickListener { clear() }
-                            overlay.addView(tv, lp); shown++
-                        }
-                        if (shown == 0) { act.toast("Terjemahan gagal. Periksa internet."); return@post }
-                        val close = TextView(act)
-                        close.text = "Tutup terjemahan gambar"
-                        close.setTextColor(Color.parseColor("#1A1530"))
-                        close.textSize = 13f
-                        val p = act.dp(10f).toInt()
-                        close.setPadding(p * 2, p, p * 2, p)
-                        close.background = GradientDrawable().apply { setColor(Color.parseColor("#F2B544")); cornerRadius = act.dp(22f) }
-                        close.setOnClickListener { clear() }
-                        val clp = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
-                        clp.bottomMargin = act.dp(16f).toInt()
-                        overlay.addView(close, clp)
-                        overlay.visibility = View.VISIBLE
-                    }
+        overlay.removeAllViews(); overlay.visibility = View.GONE; banner = null
+        capture(target) { bmp ->
+            if (bmp == null) { busy = false; status("Layar tidak bisa dibaca", 3000); return@capture }
+            status("Membaca tulisan di gambar…")
+            recognizer.process(InputImage.fromBitmap(bmp, 0))
+                .addOnSuccessListener { text -> onText(text.textBlocks.filter { b -> b.boundingBox != null && b.text.count { it.isLetter() } >= 2 }) }
+                .addOnFailureListener { busy = false; status("Gagal membaca tulisan: ${it.message}", 4000) }
+        }
+    }
+
+    private fun onText(blocks: List<com.google.mlkit.vision.text.Text.TextBlock>) {
+        if (blocks.isEmpty()) { busy = false; status("Tidak ada tulisan yang terbaca di layar", 3000); return }
+        status("Menerjemahkan ${blocks.size} teks…")
+        val texts = blocks.map { b -> b.lines.joinToString(" ") { it.text }.replace(Regex("-\\s+(?=[a-zA-Z])"), "") }
+        Translator.pool.execute {
+            val res = try { Translator.translate(texts, "auto", "id") } catch (e: Exception) { List(texts.size) { null } }
+            main.post {
+                busy = false
+                overlay.removeAllViews(); banner = null; main.removeCallbacks(hideBanner)
+                var shown = 0
+                blocks.forEachIndexed { i, b ->
+                    val r = res[i] ?: return@forEachIndexed
+                    val box = b.boundingBox!!
+                    val pad = act.dp(3f).toInt()
+                    val tv = TextView(act)
+                    tv.text = r
+                    tv.setTextColor(Color.BLACK)
+                    tv.gravity = Gravity.CENTER
+                    tv.setPadding(pad, pad, pad, pad)
+                    tv.background = GradientDrawable().apply { setColor(Color.argb(245, 255, 255, 255)); cornerRadius = act.dp(6f); setStroke(1, Color.argb(60, 0, 0, 0)) }
+                    tv.setAutoSizeTextTypeUniformWithConfiguration(6, 22, 1, TypedValue.COMPLEX_UNIT_SP)
+                    val lp = FrameLayout.LayoutParams(box.width() + pad * 2, maxOf(box.height() + pad * 2, act.dp(18f).toInt()))
+                    lp.leftMargin = maxOf(0, box.left - pad); lp.topMargin = maxOf(0, box.top - pad)
+                    tv.setOnClickListener { clear() }
+                    overlay.addView(tv, lp); shown++
                 }
+                boxes = shown
+                if (shown == 0) { status("Terjemahan gagal. Periksa internet.", 3500); return@post }
+                val close = TextView(act)
+                close.text = "Tutup terjemahan gambar"
+                close.setTextColor(Color.parseColor("#1A1530"))
+                close.textSize = 13f
+                val p = act.dp(10f).toInt()
+                close.setPadding(p * 2, p, p * 2, p)
+                close.background = GradientDrawable().apply { setColor(Color.parseColor("#F2B544")); cornerRadius = act.dp(22f) }
+                close.setOnClickListener { clear() }
+                val clp = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
+                clp.bottomMargin = act.dp(16f).toInt()
+                overlay.addView(close, clp)
+                overlay.visibility = View.VISIBLE
             }
-            .addOnFailureListener { busy = false; act.toast("Gagal membaca tulisan: ${it.message}") }
+        }
     }
 }
 

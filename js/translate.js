@@ -2,7 +2,7 @@
 const Tr = (() => {
   const mem = new Map();
   const GT = 'https://translate.googleapis.com/translate_a/single';
-  const MAX = 2800;
+  const MAX = 4500;
   const key = (t, sl, tl) => sl + '>' + tl + '|' + t;
 
   async function fetchT(url, opt, ms = 15000) {
@@ -33,7 +33,20 @@ const Tr = (() => {
   }
 
   // Terjemahkan satu kelompok teks (sudah dipecah agar muat satu permintaan)
+  // satu permintaan untuk banyak teks; urutan hasil selalu sama
+  async function googleMany(texts, sl, tl) {
+    const body = new URLSearchParams(); texts.forEach(t => body.append('q', t));
+    const r = await fetchT(`https://translate.googleapis.com/translate_a/t?client=gtx&sl=${sl}&tl=${tl}&dt=t`, {
+      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }, body
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const d = await r.json();
+    if (!Array.isArray(d) || d.length !== texts.length) throw new Error('jumlah hasil tidak cocok');
+    return d.map(x => Array.isArray(x) ? x[0] : String(x));
+  }
   async function batch(texts, sl, tl) {
+    try { return await retry(() => googleMany(texts, sl, tl)); }
+    catch (e) { if (/429/.test(e.message)) throw e; /* selain dibatasi: coba cara lama */ }
     if (texts.length === 1) return [await one(texts[0], sl, tl)];
     try {
       const joined = texts.join('\n\n');
@@ -59,7 +72,7 @@ const Tr = (() => {
       const groups = []; let g = [], len = 0;
       for (const i of still) {
         const L = texts[i].length;
-        if (g.length && (len + L > MAX || g.length >= 60)) { groups.push(g); g = []; len = 0; }
+        if (g.length && (len + L > MAX || g.length >= 100)) { groups.push(g); g = []; len = 0; }
         g.push(i); len += L + 2;
       }
       if (g.length) groups.push(g);
@@ -73,7 +86,7 @@ const Tr = (() => {
       // dua permintaan berjalan bersamaan
       let gi = 0;
       const worker = async () => { while (gi < groups.length) { const grp = groups[gi++]; try { await run(grp); } catch (e) { err = e; grp.forEach(i => onPart && onPart(i, null, false, e)); } } };
-      await Promise.all([worker(), worker()]);
+      await Promise.all([worker(), worker(), worker()]);
       if (err && out.every(x => x === undefined)) throw err;
     }
     return out;

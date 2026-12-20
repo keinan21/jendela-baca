@@ -31,9 +31,17 @@
     var w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, { acceptNode: function (n) { return ok(n) ? 1 : 2; } });
     var n, c = 0; while ((n = w.nextNode()) && c < 8000) { track(n); c++; }
   }
-  function schedule() { if (lang !== 'id') return; clearTimeout(tmr); tmr = setTimeout(flush, 250); }
+  function schedule() { if (lang !== 'id') return; clearTimeout(tmr); tmr = setTimeout(flush, 120); }
+  function near(ns) {
+    var H = innerHeight * 1.6, it = ns.values(), n, k = 0;
+    while (!(n = it.next()).done && k++ < 3) { var el = n.value.parentElement; if (!el) continue; var r = el.getBoundingClientRect(); if (r.bottom > -100 && r.top < H && r.width > 0) return true; }
+    return false;
+  }
   function flush() {
-    var texts = []; pending.forEach(function (_, t) { if (!queued.has(t) && texts.length < 300) texts.push(t); });
+    // teks yang terlihat di layar diterjemahkan lebih dulu
+    var vis = [], rest = [];
+    pending.forEach(function (ns, t) { if (queued.has(t)) return; (near(ns) ? vis : rest).push(t); });
+    var texts = vis.concat(rest).slice(0, 150);
     if (!texts.length) return;
     texts.forEach(function (t) { queued.add(t); });
     var id = 'r' + (++seq); cbs[id] = texts;

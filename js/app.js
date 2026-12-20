@@ -1,5 +1,5 @@
 /* Jendela Baca — aplikasi utama */
-const VERSION = 3, VERSION_DATE = '21 Des 2026';
+const VERSION = 4, VERSION_DATE = '21 Des 2026';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -407,7 +407,7 @@ function readerProgress(sec, blk, frac) {
   const n = rv.doc.sections.length;
   let pct = Math.min(1, (sec + frac) / n);
   let pg = null;
-  if (rv.doc.isPdf) { const b = rv.blocks[blk]; const s0 = rv.doc.sections[sec]; pg = (b && b.pg) || s0.from; pct = frac >= 1 && sec === n - 1 ? 1 : (pg - 1) / rv.doc.pages; }
+  if (rv.doc.isPdf) { pg = isPaged() ? ((rv.blocks[blk] && rv.blocks[blk].pg) || rv.doc.sections[sec].from) : rv.curPage(); pct = frac >= 1 && sec === n - 1 ? 1 : (pg - 1) / rv.doc.pages; }
   book.sec = sec; book.blk = blk; book.pct = Math.max(pct, frac >= 1 && sec === n - 1 ? 1 : pct); book.pdfv = 2;
   const t = rv.doc.sections[sec].title || '';
   book.posLabel = (rv.doc.isPdf ? `Hal. ${pg} dari ${rv.doc.pages}` : `${t.slice(0, 40)}${n > 1 ? ` · ${sec + 1}/${n}` : ''}`);
@@ -574,6 +574,7 @@ function ensureWv() {
   if (wv) return;
   wv = makeView($('#webArea'), {
     paged: () => false,
+    noSwipe: () => true,
     speakBtn: () => $('#webSpeak'),
     onStatus: (t, s) => statusSet('#webStatus', t, s),
     onLink: u => webLoad(u),

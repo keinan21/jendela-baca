@@ -77,7 +77,15 @@ class SiteActivity : Activity() {
         add(url, 0, 1f)
         langBtn = chip(if (lang == "id") "ID" else "EN", true) { toggleLang() }
         add(langBtn)
-        add(chip("Gambar") { ocr.run(web) })
+        val ocrBtn = ImageView(this).apply {
+            setImageResource(R.drawable.ic_translate_image)
+            contentDescription = "Terjemahkan tulisan di gambar"
+            scaleType = ImageView.ScaleType.CENTER
+            background = GradientDrawable().apply { setColor(ACCENT); cornerRadius = dp(12f) }
+            isClickable = true; isFocusable = true
+            setOnClickListener { ocr.run(web) }
+        }
+        add(ocrBtn, dp(48f).toInt())
         val lpLast = bar.getChildAt(bar.childCount - 1).layoutParams as LinearLayout.LayoutParams; lpLast.marginEnd = 0
         root.addView(bar)
 

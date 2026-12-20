@@ -5,6 +5,7 @@ class ReaderView {
     this.doc = null; this.sec = 0; this.blocks = []; this.els = []; this.tr = []; this.gen = 0;
     this.marks = new Map(); this.markMode = false; this.speaking = false;
     this.inner = document.createElement('div'); this.inner.className = 'rd-inner';
+    this.inner.style.touchAction = 'pan-y';
     area.appendChild(this.inner);
     this._bind();
   }
@@ -13,10 +14,10 @@ class ReaderView {
   scroller() { return this.paged() ? this.inner : this.area; }
 
   _bind() {
-    let lp = null, sx = 0, sy = 0, fired = false, swipeX = null;
+    let lp = null, sx = 0, sy = 0, fired = false, swipeX = null, st0 = 0;
     const cancel = () => { if (lp) { clearTimeout(lp); lp = null; } };
     this.inner.addEventListener('pointerdown', e => {
-      fired = false; sx = e.clientX; sy = e.clientY; swipeX = e.clientX;
+      fired = false; sx = e.clientX; sy = e.clientY; swipeX = e.clientX; st0 = Date.now();
       const tx = e.target.closest('.tx, .orig');
       if (!tx || e.button > 0) return;
       cancel();
@@ -25,7 +26,9 @@ class ReaderView {
     this.inner.addEventListener('pointermove', e => { if (Math.hypot(e.clientX - sx, e.clientY - sy) > 10) cancel(); });
     this.inner.addEventListener('pointerup', e => {
       cancel();
-      if (this.paged() && swipeX !== null && Math.abs(e.clientX - swipeX) > 60 && Math.abs(e.clientY - sy) < 80) { fired = true; e.clientX < swipeX ? this.next() : this.prev(); }
+      // geser kanan/kiri untuk ganti halaman
+      const dx = swipeX === null ? 0 : e.clientX - swipeX, dy = e.clientY - sy;
+      if (swipeX !== null && Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.6 && Date.now() - st0 < 900 && !(this.o.noSwipe && this.o.noSwipe())) { fired = true; dx < 0 ? this.next() : this.prev(); }
       swipeX = null;
     });
     this.inner.addEventListener('pointercancel', cancel);
@@ -63,6 +66,7 @@ class ReaderView {
     this.marks = this.o.getMarks ? await this.o.getMarks(sec) : new Map();
     this.render();
     if (atEnd && this.paged()) this.inner.scrollLeft = this.lastPage() * this.pageStep();
+    else if (atEnd && this.doc.isPdf) { const ms = this.els.filter((el, i) => this.blocks[i].t === 'pgmark'); this.area.scrollTop = ms.length ? ms[ms.length - 1].offsetTop - 6 : 0; }
     else this.scrollToBlock(blk, false);
     this._progress();
     this._translateAll(blk, g);
@@ -219,20 +223,44 @@ class ReaderView {
   next() {
     if (this.paged()) {
       const sc = this.inner, step = this.pageStep(); const p = Math.round(sc.scrollLeft / step);
-      if (p < this.lastPage()) { sc.scrollLeft = (p + 1) * step; this._progress(); return; }
+      if (p < this.lastPage()) { sc.scrollLeft = (p + 1) * step; this._progress(); this.slide(1); return; }
     }
-    if (this.sec < this.doc.sections.length - 1) { this.o.onSectionDone && this.o.onSectionDone(this.sec); this.go(this.sec + 1, 0); }
+    if (this.doc.isPdf && !this.paged()) {
+      const m = this.pageEl(this.curPage() + 1);
+      if (m) { this.area.scrollTo({ top: m.offsetTop - 6 }); this.slide(1); setTimeout(() => this._progress(), 60); return; }
+    }
+    if (this.sec < this.doc.sections.length - 1) { this.o.onSectionDone && this.o.onSectionDone(this.sec); this.go(this.sec + 1, 0).then(() => this.slide(1)); }
     else this.o.onEnd && this.o.onEnd();
+  }
+  // halaman PDF yang sedang dibaca (bila sudah di dasar bagian, halaman terakhirnya)
+  curPage() {
+    const sc = this.area, s0 = this.doc.sections[this.sec];
+    if (sc.scrollTop >= sc.scrollHeight - sc.clientHeight - 4 && sc.scrollTop > 0) return s0.to;
+    const b = this.blocks[this.anchor().i]; return (b && b.pg) || s0.from;
+  }
+  pageEl(pg) { const i = this.blocks.findIndex(b => b.t === 'pgmark' && b.pg === pg); return i >= 0 ? this.els[i] : null; }
+  slide(dir) {
+    const el = this.inner; el.classList.remove('slide-l', 'slide-r'); void el.offsetWidth;
+    el.classList.add(dir > 0 ? 'slide-l' : 'slide-r');
+    clearTimeout(this._slt); this._slt = setTimeout(() => el.classList.remove('slide-l', 'slide-r'), 260);
   }
   prev() {
     if (this.paged()) {
       const sc = this.inner, step = this.pageStep();
-      if (sc.scrollLeft > 8) { sc.scrollLeft = Math.max(0, Math.round(sc.scrollLeft / step) * step - step); this._progress(); return; }
+      if (sc.scrollLeft > 8) { sc.scrollLeft = Math.max(0, Math.round(sc.scrollLeft / step) * step - step); this._progress(); this.slide(-1); return; }
       if (this.sec > 0) this.go(this.sec - 1, 0, true);
       return;
     }
+    if (this.doc.isPdf) {
+      const cp = this.curPage(), from = this.doc.sections[this.sec].from;
+      const m = cp - 1 > from ? this.pageEl(cp - 1) : null;
+      if (m) { this.area.scrollTo({ top: m.offsetTop - 6 }); this.slide(-1); setTimeout(() => this._progress(), 60); return; }
+      if (cp - 1 === from || this.area.scrollTop > 12) { this.area.scrollTo({ top: 0 }); this.slide(-1); setTimeout(() => this._progress(), 60); return; }
+      if (this.sec > 0) this.go(this.sec - 1, 0, true).then(() => this.slide(-1));
+      return;
+    }
     if (this.area.scrollTop > 40) { this.area.scrollTo({ top: 0, behavior: 'smooth' }); return; }
-    if (this.sec > 0) this.go(this.sec - 1, 0);
+    if (this.sec > 0) this.go(this.sec - 1, 0).then(() => this.slide(-1));
   }
   relayout() { const a = this.anchor(); requestAnimationFrame(() => this.scrollToBlock(a.i, false, a.off)); }
 

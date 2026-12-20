@@ -371,3 +371,10 @@ body[data-theme="galaksi"] .brand,body[data-theme="antariksa"] .brand{font-size:
 .reader-wrap{position:relative}
 .ocr-btn{position:absolute;right:14px;bottom:14px;z-index:5;min-height:44px;padding:0 14px;border-radius:22px;background:var(--accent);color:var(--on);font-weight:700;font-size:13px;display:flex;align-items:center;gap:8px;box-shadow:0 6px 18px rgba(0,0,0,.35)}
 .ocr-btn svg{width:18px;height:18px}
+/* v4: geser ganti halaman */
+@keyframes slideL{from{transform:translateX(28px);opacity:.4}to{transform:none;opacity:1}}
+@keyframes slideR{from{transform:translateX(-28px);opacity:.4}to{transform:none;opacity:1}}
+.rd-inner.slide-l{animation:slideL .22s ease-out}
+.rd-inner.slide-r{animation:slideR .22s ease-out}
+.ocr-btn{width:56px;height:56px;padding:0;border-radius:50%;justify-content:center}
+.ocr-btn svg{width:26px;height:26px}
