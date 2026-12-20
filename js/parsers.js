@@ -1,0 +1,344 @@
+/* Membaca berbagai format menjadi bagian-bagian (sections) berisi blok teks */
+const Parsers = (() => {
+  const loaded = {};
+  function loadScript(src) {
+    if (loaded[src]) return loaded[src];
+    loaded[src] = new Promise((res, rej) => {
+      const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = () => { delete loaded[src]; rej(new Error('Gagal memuat ' + src)); };
+      document.head.appendChild(s);
+    });
+    return loaded[src];
+  }
+  const norm = s => (s || '').replace(/\u00ad/g, '').replace(/[ \t\r\n\u00a0\u2028\u2029]+/g, ' ').trim();
+  const BLOCK = new Set(['P', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'LI', 'BLOCKQUOTE', 'PRE', 'FIGCAPTION', 'DT', 'DD', 'CAPTION', 'TD', 'TH']);
+  const CONTAINER = new Set(['DIV', 'SECTION', 'ARTICLE', 'BODY', 'MAIN', 'HEADER', 'FOOTER', 'ASIDE', 'UL', 'OL', 'DL', 'FIGURE', 'TABLE', 'TBODY', 'THEAD', 'TR', 'NAV', 'CENTER', 'SPAN', 'A', 'FORM', 'DETAILS']);
+  const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'IFRAME', 'BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'HEAD', 'svg', 'SVG', 'MATH']);
+
+  function hasBlockChild(el) {
+    for (const c of el.children) { const n = c.tagName.toUpperCase(); if (BLOCK.has(n) || (CONTAINER.has(n) && n !== 'SPAN' && n !== 'A') || n === 'IMG' || n === 'HR' || n === 'BR' && false) return true; }
+    return false;
+  }
+  // Ubah elemen DOM menjadi daftar blok
+  function walk(root, opts = {}) {
+    const out = [];
+    const pushText = (t, x, el) => {
+      x = norm(x); if (!x) return;
+      const b = { t, x };
+      if (opts.links && el) {
+        const ls = [...el.querySelectorAll('a[href]')].map(a => ({ t: norm(a.textContent).slice(0, 60), u: a.getAttribute('href') })).filter(l => l.t && l.u && !l.u.startsWith('#') && !l.u.startsWith('javascript'));
+        if (ls.length) b.links = ls.slice(0, 8);
+      }
+      out.push(b);
+    };
+    const imgOf = (el) => {
+      const src = el.getAttribute('src') || el.getAttribute('xlink:href') || el.getAttribute('href') || el.getAttribute('data-src');
+      if (src && !src.startsWith('data:image/gif')) out.push({ t: 'img', src, alt: norm(el.getAttribute('alt') || '') });
+    };
+    const rec = (el) => {
+      for (const c of el.childNodes) {
+        if (c.nodeType === 3) { if (norm(c.textContent).length > 1) pushText('p', c.textContent); continue; }
+        if (c.nodeType !== 1) continue;
+        const n = c.tagName.toUpperCase();
+        if (SKIP.has(c.tagName) || SKIP.has(n)) { if (n === 'SVG' && opts.images) c.querySelectorAll('image').forEach(imgOf); continue; }
+        if (n === 'IMG' || n === 'IMAGE') { if (opts.images) imgOf(c); continue; }
+        if (/^H[1-6]$/.test(n)) { pushText(n === 'H1' || n === 'H2' ? 'h' : 'h2', c.textContent, c); continue; }
+        if (n === 'PRE') { const x = (c.textContent || '').trim(); if (x) out.push({ t: 'pre', x: x.slice(0, 4000) }); continue; }
+        if (n === 'LI' || n === 'DD' || n === 'DT') { if (hasBlockChild(c)) rec(c); else pushText('li', c.textContent, c); continue; }
+        if (n === 'BLOCKQUOTE') { if (hasBlockChild(c)) { const s = out.length; rec(c); for (let i = s; i < out.length; i++) if (out[i].t === 'p') out[i].t = 'q'; } else pushText('q', c.textContent, c); continue; }
+        if (BLOCK.has(n)) {
+          if (opts.images) c.querySelectorAll('img,image').forEach(imgOf);
+          if (hasBlockChild(c)) rec(c); else pushText('p', c.textContent, c);
+          continue;
+        }
+        if (CONTAINER.has(n) || true) {
+          if (hasBlockChild(c)) rec(c);
+          else { if (opts.images) c.querySelectorAll('img,image').forEach(imgOf); pushText('p', c.textContent, c); }
+        }
+      }
+    };
+    rec(root);
+    // gabungkan blok sangat pendek yang bertetangga? biarkan apa adanya, pecah blok yang terlalu panjang
+    const fin = [];
+    for (const b of out) {
+      if (b.x && b.x.length > 1800 && b.t !== 'pre') {
+        const parts = b.x.match(/[^.!?]+[.!?]+["')\]]*\s*|[^.!?]+$/g) || [b.x];
+        let cur = '';
+        for (const p of parts) { if ((cur + p).length > 900 && cur) { fin.push({ t: b.t, x: cur.trim() }); cur = ''; } cur += p; }
+        if (cur.trim()) fin.push({ t: b.t, x: cur.trim() });
+      } else fin.push(b);
+    }
+    return fin;
+  }
+
+  function chunk(blocks, size, label) {
+    const secs = [];
+    for (let i = 0; i < blocks.length; i += size) secs.push({ title: `${label} ${secs.length + 1}`, blocks: blocks.slice(i, i + size) });
+    if (!secs.length) secs.push({ title: label + ' 1', blocks: [] });
+    return secs;
+  }
+  // pecah berdasarkan judul bila ada banyak judul
+  function splitByHeading(blocks, label) {
+    const hs = blocks.filter(b => b.t === 'h').length;
+    if (hs >= 2 && hs <= 300) {
+      const secs = []; let cur = null;
+      for (const b of blocks) {
+        if (b.t === 'h' || !cur) { cur = { title: b.t === 'h' ? b.x.slice(0, 80) : label + ' 1', blocks: [] }; secs.push(cur); }
+        cur.blocks.push(b);
+      }
+      // gabungkan bagian terlalu kecil
+      return secs.flatMap(s => s.blocks.length > 150 ? chunk(s.blocks, 120, s.title.slice(0, 40)) : [s]);
+    }
+    return chunk(blocks, 90, label);
+  }
+  function wrap(sections, extra) {
+    return Object.assign({ sections, async load(i) { return this.sections[i].blocks; } }, extra);
+  }
+
+  async function thumb(blobOrCanvas) {
+    try {
+      let src = blobOrCanvas;
+      if (blobOrCanvas instanceof Blob) src = await createImageBitmap(blobOrCanvas);
+      const w = 180, h = Math.round(w * (src.height / src.width));
+      const c = document.createElement('canvas'); c.width = w; c.height = Math.min(h, 300);
+      c.getContext('2d').drawImage(src, 0, 0, w, h);
+      return c.toDataURL('image/jpeg', .78);
+    } catch (e) { return null; }
+  }
+
+  /* ---------- TXT / MD ---------- */
+  function parseTxt(text, name) {
+    text = text.replace(/\r\n?/g, '\n');
+    let paras = text.split(/\n\s*\n/);
+    if (paras.length < 3) paras = text.split('\n');
+    const blocks = paras.map(p => p.trim()).filter(Boolean).map(p => {
+      if (/^#{1,2}\s/.test(p)) return { t: 'h', x: norm(p.replace(/^#+\s*/, '')) };
+      if (/^#{3,6}\s/.test(p)) return { t: 'h2', x: norm(p.replace(/^#+\s*/, '')) };
+      return { t: 'p', x: norm(p) };
+    });
+    return wrap(splitByHeading(blocks, 'Bagian'), { title: name });
+  }
+
+  /* ---------- HTML ---------- */
+  function parseHtml(text, name) {
+    const doc = new DOMParser().parseFromString(text, 'text/html');
+    const title = norm(doc.title) || name;
+    const blocks = walk(doc.body || doc.documentElement, { images: false });
+    return wrap(splitByHeading(blocks, 'Bagian'), { title });
+  }
+
+  /* ---------- DOCX ---------- */
+  async function parseDocx(buf, name) {
+    await loadScript('vendor/mammoth.browser.min.js');
+    const r = await window.mammoth.convertToHtml({ arrayBuffer: buf });
+    const doc = new DOMParser().parseFromString('<body>' + r.value + '</body>', 'text/html');
+    const blocks = walk(doc.body, { images: true });
+    return wrap(splitByHeading(blocks, 'Bagian'), { title: name });
+  }
+
+  /* ---------- EPUB ---------- */
+  async function parseEpub(buf, name) {
+    await loadScript('vendor/jszip.min.js');
+    const zip = await window.JSZip.loadAsync(buf);
+    const read = async p => { const f = zip.file(p) || zip.file(decodeURIComponent(p)); return f ? f.async('string') : null; };
+    const xml = s => new DOMParser().parseFromString(s, 'application/xml');
+    const cont = await read('META-INF/container.xml');
+    if (!cont) throw new Error('File EPUB tidak lengkap');
+    const opfPath = xml(cont).querySelector('rootfile').getAttribute('full-path');
+    const base = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/') + 1) : '';
+    const opf = xml(await read(opfPath));
+    const resolve = (from, rel) => {
+      rel = rel.split('#')[0];
+      const parts = (from.slice(0, from.lastIndexOf('/') + 1) + rel).split('/');
+      const st = []; for (const p of parts) { if (p === '..') st.pop(); else if (p !== '.' && p !== '') st.push(p); }
+      return decodeURIComponent(st.join('/'));
+    };
+    const man = {};
+    opf.querySelectorAll('manifest > item').forEach(it => { man[it.getAttribute('id')] = { href: resolve(opfPath, it.getAttribute('href')), type: it.getAttribute('media-type'), props: it.getAttribute('properties') || '' }; });
+    const title = norm((opf.getElementsByTagNameNS('*', 'title')[0] || {}).textContent) || name;
+    const author = norm((opf.getElementsByTagNameNS('*', 'creator')[0] || {}).textContent);
+    const spine = [...opf.querySelectorAll('spine > itemref')].map(r => man[r.getAttribute('idref')]).filter(x => x && /html|xml/.test(x.type || 'html'));
+    // daftar isi
+    const toc = {};
+    try {
+      const nav = Object.values(man).find(m => m.props.includes('nav'));
+      if (nav) {
+        const d = new DOMParser().parseFromString(await read(nav.href), 'application/xhtml+xml');
+        d.querySelectorAll('nav a[href], a[href]').forEach(a => { const h = resolve(nav.href, a.getAttribute('href')); if (!toc[h]) toc[h] = norm(a.textContent); });
+      } else {
+        const ncxId = opf.querySelector('spine').getAttribute('toc');
+        const ncx = man[ncxId] || Object.values(man).find(m => /ncx/.test(m.type));
+        if (ncx) {
+          const d = xml(await read(ncx.href));
+          d.querySelectorAll('navPoint').forEach(np => { const c = np.querySelector('content'); const l = np.querySelector('navLabel text'); if (c && l) { const h = resolve(ncx.href, c.getAttribute('src')); if (!toc[h]) toc[h] = norm(l.textContent); } });
+        }
+      }
+    } catch (e) {}
+    // sampul
+    let cover = null;
+    try {
+      let ci = Object.values(man).find(m => m.props.includes('cover-image'));
+      if (!ci) { const meta = opf.querySelector('meta[name="cover"]'); if (meta) ci = man[meta.getAttribute('content')]; }
+      if (!ci) ci = Object.values(man).find(m => /image/.test(m.type) && /cover/i.test(m.href));
+      if (ci) { const b = await zip.file(ci.href).async('blob'); cover = await thumb(b); }
+    } catch (e) {}
+    const urls = {};
+    const sections = spine.map((s, i) => ({ title: toc[s.href] || null, href: s.href, blocks: null }));
+    const doc = {
+      title, author, cover, sections,
+      async load(i) {
+        const sec = this.sections[i];
+        if (sec.blocks) return sec.blocks;
+        const src = await read(sec.href);
+        let d = new DOMParser().parseFromString(src || '', 'application/xhtml+xml');
+        if (d.querySelector('parsererror')) d = new DOMParser().parseFromString(src || '', 'text/html');
+        const body = d.body || d.getElementsByTagName('body')[0] || d.documentElement;
+        const blocks = walk(body, { images: true });
+        for (const b of blocks) if (b.t === 'img') {
+          const p = resolve(sec.href, b.src);
+          if (!urls[p]) { const f = zip.file(p); if (f) urls[p] = URL.createObjectURL(await f.async('blob')); }
+          b.src = urls[p] || '';
+        }
+        sec.blocks = blocks.filter(b => b.t !== 'img' || b.src);
+        if (!sec.title) { const h = blocks.find(b => b.t === 'h' || b.t === 'h2'); sec.title = h ? h.x.slice(0, 80) : `Bagian ${i + 1}`; }
+        return sec.blocks;
+      }
+    };
+    sections.forEach((s, i) => { if (!s.title) s.title = `Bagian ${i + 1}`; });
+    return doc;
+  }
+
+  /* ---------- PDF ---------- */
+  async function parsePdf(buf, name) {
+    await loadScript('vendor/pdf.min.js');
+    const lib = window.pdfjsLib;
+    lib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
+    const pdf = await lib.getDocument({ data: new Uint8Array(buf), isEvalSupported: false }).promise;
+    let title = name;
+    try { const m = await pdf.getMetadata(); const t = norm(m.info && m.info.Title); if (t && t.length > 2 && !/^(untitled|anonymous|\(anonymous\))|microsoft word|^document\d*$/i.test(t)) title = t; } catch (e) {}
+    let cover = null;
+    try { const c = await renderPage(pdf, 1, 180); cover = await thumb(c); } catch (e) {}
+    const sections = [];
+    for (let i = 1; i <= pdf.numPages; i++) sections.push({ title: `Hal. ${i}`, blocks: null });
+    return {
+      title, cover, sections, pdf, isPdf: true,
+      async load(i) {
+        const sec = this.sections[i];
+        if (sec.blocks) return sec.blocks;
+        const page = await pdf.getPage(i + 1);
+        const tc = await page.getTextContent();
+        sec.blocks = pdfBlocks(tc.items);
+        if (!sec.blocks.length) sec.blocks = [{ t: 'pdfimg', page: i + 1, x: '' }];
+        return sec.blocks;
+      },
+      renderPage: (n, w) => renderPage(pdf, n, w)
+    };
+  }
+  async function renderPage(pdf, n, width) {
+    const page = await pdf.getPage(n);
+    const v1 = page.getViewport({ scale: 1 });
+    const scale = width / v1.width * (window.devicePixelRatio > 1 ? 1.5 : 1);
+    const v = page.getViewport({ scale });
+    const c = document.createElement('canvas'); c.width = v.width; c.height = v.height;
+    await page.render({ canvasContext: c.getContext('2d'), viewport: v }).promise;
+    return c;
+  }
+  function pdfBlocks(items) {
+    const lines = [];
+    let cur = null;
+    for (const it of items) {
+      if (!it.str && !it.hasEOL) continue;
+      const y = it.transform[5], x = it.transform[4], h = Math.abs(it.transform[3]) || it.height || 10;
+      if (!cur || Math.abs(cur.y - y) > h * 0.5) { cur = { y, x, h, s: '' }; lines.push(cur); }
+      cur.s += it.str; if (it.hasEOL) cur.s += ' ';
+      cur.h = Math.max(cur.h, h);
+    }
+    const blocks = []; let para = null, prev = null;
+    const heights = lines.map(l => l.h).sort((a, b) => a - b);
+    const bodyH = heights[Math.floor(heights.length / 2)] || 10;
+    for (const l of lines) {
+      const s = l.s.replace(/\s+/g, ' ').trim();
+      if (!s) { prev = null; continue; }
+      if (/^\d{1,4}$/.test(s) && lines.length > 3) continue; // nomor halaman
+      const gap = prev ? (prev.y - l.y) : 0;
+      const isHead = l.h > bodyH * 1.25 && s.length < 120;
+      const newPara = !para || isHead || para.head || gap > Math.max(l.h, prev ? prev.h : 0) * 1.55 || gap < -2 ||
+        (prev && /[.!?:"”]$/.test(prev.s.trim()) && Math.abs(l.x - prev.x) > 6);
+      if (newPara) { para = { t: isHead ? (l.h > bodyH * 1.6 ? 'h' : 'h2') : 'p', x: s, head: isHead }; blocks.push(para); }
+      else { para.x = /-$/.test(para.x) && /^[a-z]/.test(s) ? para.x.slice(0, -1) + s : para.x + ' ' + s; }
+      prev = l;
+    }
+    return blocks.map(b => ({ t: b.t, x: norm(b.x) })).filter(b => b.x);
+  }
+
+  /* ---------- Artikel web (markdown dari pembaca jarak jauh) ---------- */
+  function absUrl(u, base) { try { return new URL(u, base).href; } catch (e) { return null; } }
+  function parseMarkdown(md, base) {
+    const lines = md.replace(/\r/g, '').split('\n');
+    const blocks = []; let para = [];
+    const linkRe = /\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g;
+    const flush = () => {
+      if (!para.length) return;
+      let raw = para.join(' '); para = [];
+      const links = []; let m;
+      const imgs = [];
+      raw = raw.replace(/!\[([^\]]*)\]\(([^)\s]+)[^)]*\)/g, (_, a, u) => { imgs.push({ t: 'img', src: absUrl(u, base), alt: a }); return ''; });
+      linkRe.lastIndex = 0;
+      while ((m = linkRe.exec(raw))) { const u = absUrl(m[2], base); if (u && m[1].trim()) links.push({ t: m[1].replace(/[*_`]/g, '').trim().slice(0, 60), u }); }
+      const text = norm(raw.replace(linkRe, '$1').replace(/[*_`]{1,3}/g, '').replace(/^>\s*/, ''));
+      imgs.forEach(i => i.src && blocks.push(i));
+      if (!text) { if (links.length) blocks.push({ t: 'linkset', x: '', links }); return; }
+      const linkChars = links.reduce((a, l) => a + l.t.length, 0);
+      if (links.length >= 2 && linkChars / text.length > 0.6) { blocks.push({ t: 'linkset', x: '', links }); return; }
+      const b = { t: 'p', x: text }; if (links.length) b.links = links.slice(0, 6); blocks.push(b);
+    };
+    for (let ln of lines) {
+      const s = ln.trim();
+      if (!s) { flush(); continue; }
+      if (/^(-{3,}|\*{3,}|={3,})$/.test(s)) { flush(); continue; }
+      let m;
+      if ((m = s.match(/^(#{1,6})\s+(.*)/))) { flush(); const tx = norm(m[2].replace(linkRe, '$1').replace(/[*_`#]/g, '')); if (tx) blocks.push({ t: m[1].length <= 2 ? 'h' : 'h2', x: tx }); continue; }
+      if ((m = s.match(/^([-*+]|\d+[.)])\s+(.*)/))) { flush(); para.push(m[2]); flush(); const last = blocks[blocks.length - 1]; if (last && last.t === 'p') last.t = 'li'; continue; }
+      if (s.startsWith('```')) { flush(); continue; }
+      if (/^\|.*\|$/.test(s)) { if (/^\|[\s:-|]+\|$/.test(s)) continue; para.push(s.split('|').map(c => c.trim()).filter(Boolean).join(' · ')); flush(); continue; }
+      para.push(s);
+    }
+    flush();
+    // gabungkan linkset berurutan
+    const fin = [];
+    for (const b of blocks) { const l = fin[fin.length - 1]; if (b.t === 'linkset' && l && l.t === 'linkset') l.links.push(...b.links); else fin.push(b); }
+    return fin;
+  }
+  function parseArticleHtml(html, base) {
+    const d = new DOMParser().parseFromString(html, 'text/html');
+    const title = norm(d.title);
+    d.querySelectorAll('script,style,noscript,nav,footer,header,aside,form,iframe,[role=navigation],[aria-hidden=true]').forEach(e => e.remove());
+    const root = d.querySelector('article') || d.querySelector('main') || d.body;
+    const blocks = walk(root, { images: true, links: true });
+    blocks.forEach(b => { if (b.t === 'img') b.src = absUrl(b.src, base); if (b.links) b.links.forEach(l => l.u = absUrl(l.u, base)); });
+    return { title, blocks: blocks.filter(b => b.t !== 'img' || b.src) };
+  }
+
+  async function parseFile(file) {
+    const name = file.name.replace(/\.[^.]+$/, '');
+    const ext = (file.name.split('.').pop() || '').toLowerCase();
+    let type = ext;
+    if (file.type === 'application/pdf') type = 'pdf';
+    if (file.type === 'application/epub+zip') type = 'epub';
+    if (['htm', 'xhtml'].includes(type)) type = 'html';
+    if (['text', 'md', 'markdown'].includes(type)) type = 'txt';
+    const buf = await file.arrayBuffer();
+    return parseBuf(buf, type, name);
+  }
+  async function parseBuf(buf, type, name) {
+    let doc;
+    if (type === 'pdf') doc = await parsePdf(buf, name);
+    else if (type === 'epub') doc = await parseEpub(buf, name);
+    else if (type === 'docx') doc = await parseDocx(buf, name);
+    else if (type === 'html') doc = parseHtml(new TextDecoder().decode(buf), name);
+    else if (type === 'txt') doc = parseTxt(new TextDecoder().decode(buf), name);
+    else throw new Error('Format ini belum didukung');
+    doc.type = type;
+    return doc;
+  }
+  return { parseFile, parseBuf, parseMarkdown, parseArticleHtml, splitByHeading, wrap, norm, absUrl };
+})();

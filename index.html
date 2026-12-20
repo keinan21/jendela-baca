@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<title>Jendela Baca</title>
+<meta name="description" content="Baca PDF, EPUB, DOCX, TXT dan situs web dengan terjemahan Inggris ke Indonesia secara langsung.">
+<meta name="theme-color" content="#141A33">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Jendela Baca">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="icons/favicon-32.png" type="image/png" sizes="32x32">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.json">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link id="fontBase" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Literata:ital,wght@0,400;0,600;1,400&family=Fraunces:wght@600;700&display=swap">
+<link id="fontTheme" rel="stylesheet" href="">
+<link rel="stylesheet" href="css/app.css?v=1">
+</head>
+<body data-card="glass">
+<div id="bgLayer" aria-hidden="true"><div id="particles"></div><div id="deco"></div></div>
+<div id="fx" aria-hidden="true"></div>
+
+<main id="app">
+  <!-- BERANDA -->
+  <section class="screen" id="s-home" data-screen="home">
+    <header class="home-head">
+      <div class="home-title">
+        <span class="greet" id="greet">Selamat datang.</span>
+        <h1 class="brand">Jendela Baca</h1>
+      </div>
+      <button class="icon-btn" id="btnThemeTop" aria-label="Pilih tema"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="8.5" cy="10" r="1.3"/><circle cx="12" cy="7.5" r="1.3"/><circle cx="15.5" cy="10" r="1.3"/><path d="M12 21c-1.5 0-2-1.2-1.5-2.3.6-1.2 0-2.2-1.5-2.2"/></svg></button>
+    </header>
+    <div class="home-body">
+      <div class="home-col">
+        <div class="quick">
+          <button class="big-btn primary" id="btnOpenFile">
+            <svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M12 12v6M9 15h6"/></svg>
+            <b>Buka file</b><small>PDF · EPUB · TXT · DOCX</small>
+          </button>
+          <button class="big-btn" id="btnOpenWeb">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg>
+            <b>Buka situs</b><small>Terjemah langsung</small>
+          </button>
+        </div>
+        <div id="continueBox"></div>
+      </div>
+      <div class="home-col">
+        <div class="row-head"><h2>Rak buku</h2><button class="link-btn" id="btnShelfAll">Lihat semua</button></div>
+        <div class="shelf-mini" id="shelfMini"></div>
+        <button class="card stat-card" id="statCard">
+          <svg viewBox="0 0 24 24"><path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.4 6.8 19.1l1-5.8L3.5 9.2l5.9-.9z"/></svg>
+          <span><b id="statTitle">Belum ada kata tersimpan</b><small id="statSub">Tekan lama sebuah kata saat membaca untuk menyimpannya</small></span>
+        </button>
+      </div>
+    </div>
+  </section>
+
+  <!-- RAK LENGKAP -->
+  <section class="screen" id="s-shelf" data-screen="shelf" hidden>
+    <header class="bar">
+      <button class="icon-btn ghost" data-back aria-label="Kembali"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <h2 class="bar-title">Rak buku</h2>
+      <select id="shelfSort" class="select" aria-label="Urutkan">
+        <option value="opened">Terakhir dibuka</option>
+        <option value="added">Terakhir ditambah</option>
+        <option value="title">Judul A–Z</option>
+      </select>
+    </header>
+    <div class="scroll pad">
+      <div class="shelf-grid" id="shelfGrid"></div>
+    </div>
+  </section>
+
+  <!-- PEMBACA -->
+  <section class="screen reader-screen" id="s-reader" data-screen="reader" hidden>
+    <header class="bar reader-bar">
+      <button class="icon-btn ghost" data-back aria-label="Kembali"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <div class="bar-info"><b id="rdTitle">Buku</b><small id="rdSub"></small></div>
+      <div class="seg" role="group" aria-label="Bahasa tampilan">
+        <button data-lang="en">EN</button><button data-lang="id" class="on">ID</button>
+      </div>
+      <button class="icon-btn ghost aa" id="btnAa" aria-label="Pengaturan teks">Aa</button>
+    </header>
+    <div class="status" id="rdStatus"></div>
+    <div class="reader-wrap">
+      <aside class="rd-side" id="rdSide"></aside>
+      <div class="reader-area" id="rdArea"></div>
+    </div>
+    <footer class="reader-foot">
+      <div class="prog"><span id="rdPct">0%</span><div class="pbar"><i id="rdBar"></i></div><span id="rdLeft"></span></div>
+      <div class="tools">
+        <button class="tool" id="rdPrev" aria-label="Sebelumnya"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+        <button class="tool" id="rdMark"><svg viewBox="0 0 24 24"><path d="M4 20h4l10-10-4-4L4 16z"/></svg><span>Tandai</span></button>
+        <button class="tool main" id="rdSpeak"><svg viewBox="0 0 24 24" class="fill"><path d="M8 5v14l11-7z"/></svg><span>Baca keras</span></button>
+        <button class="tool" id="rdToc"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h7"/></svg><span>Daftar isi</span></button>
+        <button class="tool" id="rdNext" aria-label="Berikutnya"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+      </div>
+    </footer>
+  </section>
+
+  <!-- BROWSER -->
+  <section class="screen reader-screen" id="s-browser" data-screen="browser" hidden>
+    <header class="bar web-bar">
+      <div class="web-row">
+        <button class="icon-btn ghost" id="webHome" aria-label="Ke Beranda"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v9h-5v-6H9v6H4z"/></svg></button>
+        <form id="webForm" class="web-form" autocomplete="off">
+          <label for="webUrl" class="sr">Alamat situs atau kata pencarian</label>
+          <input id="webUrl" type="text" inputmode="url" enterkeyhint="go" placeholder="Ketik alamat situs atau cari…" spellcheck="false" autocapitalize="off">
+        </form>
+        <button class="icon-btn ghost" id="webReload" aria-label="Muat ulang"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></svg></button>
+      </div>
+      <div class="web-row2">
+        <div class="seg small" role="group" aria-label="Bahasa tampilan">
+          <button data-lang="en">EN</button><button data-lang="id" class="on">ID</button>
+        </div>
+        <button class="chip" id="webSiteView"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>Tampilan situs</button>
+        <button class="icon-btn ghost aa small" id="webAa" aria-label="Pengaturan teks">Aa</button>
+      </div>
+    </header>
+    <div class="status" id="webStatus"></div>
+    <div class="reader-wrap"><div class="reader-area" id="webArea"></div></div>
+    <footer class="web-foot">
+      <button class="tool" id="webBack" aria-label="Halaman sebelumnya"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <button class="tool" id="webFwd" aria-label="Halaman berikutnya"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+      <button class="tool" id="webSave"><svg viewBox="0 0 24 24"><path d="M4 19V5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-2z"/><path d="M12 8v6M9 11h6"/></svg><span>Simpan ke Rak</span></button>
+      <button class="tool" id="webSpeak"><svg viewBox="0 0 24 24" class="fill"><path d="M8 5v14l11-7z"/></svg><span>Baca keras</span></button>
+      <button class="tool" id="webHist"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Riwayat</span></button>
+    </footer>
+  </section>
+
+  <!-- KOSAKATA -->
+  <section class="screen" id="s-vocab" data-screen="vocab" hidden>
+    <header class="bar">
+      <button class="icon-btn ghost" data-back aria-label="Kembali"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <h2 class="bar-title">Kosakata &amp; Catatan</h2>
+      <button class="icon-btn ghost" id="vocabExport" aria-label="Ekspor kosakata"><svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg></button>
+    </header>
+    <div class="vocab-top pad">
+      <div class="tabs" role="tablist">
+        <button role="tab" class="on" data-tab="words" id="tabWords">Kosakata</button>
+        <button role="tab" data-tab="hl" id="tabHl">Highlight</button>
+      </div>
+      <label for="vocabSearch" class="sr">Cari</label>
+      <input id="vocabSearch" class="input" type="search" placeholder="Cari kata, arti, atau catatan…">
+      <div id="dueBox"></div>
+    </div>
+    <div class="scroll pad" id="vocabList"></div>
+  </section>
+
+  <!-- KARTU KILAT -->
+  <section class="screen" id="s-cards" data-screen="cards" hidden>
+    <header class="bar">
+      <button class="icon-btn ghost" data-back aria-label="Kembali"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <h2 class="bar-title">Kartu kilat</h2>
+      <span class="pill" id="cardCount">1 / 5</span>
+    </header>
+    <div class="cards-body pad" id="cardsBody"></div>
+  </section>
+
+  <!-- PENGATURAN -->
+  <section class="screen" id="s-settings" data-screen="settings" hidden>
+    <header class="bar">
+      <button class="icon-btn ghost" data-back aria-label="Kembali"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <h2 class="bar-title">Pengaturan</h2>
+    </header>
+    <div class="scroll pad" id="settingsBody"></div>
+  </section>
+
+  <!-- TEMA -->
+  <section class="screen" id="s-themes" data-screen="themes" hidden>
+    <header class="bar">
+      <button class="icon-btn ghost" data-back aria-label="Kembali"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <h2 class="bar-title">Tema hidup</h2>
+      <span class="pill" id="pointPill">0</span>
+    </header>
+    <div class="scroll pad"><p class="hint" id="themeHint"></p><div class="theme-grid" id="themeGrid"></div></div>
+  </section>
+
+  <nav class="tabbar" id="tabbar">
+    <button data-go="home" class="on"><svg viewBox="0 0 24 24"><path d="M4 19V5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-2z"/><path d="M8 7h6"/></svg><span>Rak</span></button>
+    <button data-go="browser"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg><span>Browser</span></button>
+    <button data-go="vocab"><svg viewBox="0 0 24 24"><path d="M5 4h11l3 3v13H5z"/><path d="M9 10h6M9 14h6"/></svg><span>Kosakata</span></button>
+    <button data-go="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg><span>Pengaturan</span></button>
+  </nav>
+</main>
+
+<div id="sheetWrap" class="sheet-wrap" hidden><div class="sheet-back"></div><div class="sheet" role="dialog" aria-modal="true" id="sheet"></div></div>
+<div id="dlgWrap" class="dlg-wrap" hidden><div class="dlg" role="alertdialog" aria-modal="true" id="dlg"></div></div>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<input type="file" id="fileInput" accept=".pdf,.epub,.txt,.text,.md,.html,.htm,.xhtml,.docx,application/pdf,application/epub+zip,text/plain,text/html,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple hidden>
+
+<script src="js/store.js?v=1"></script>
+<script src="js/translate.js?v=1"></script>
+<script src="js/parsers.js?v=1"></script>
+<script src="js/themes.js?v=1"></script>
+<script src="js/readerview.js?v=1"></script>
+<script src="js/app.js?v=1"></script>
+</body>
+</html>

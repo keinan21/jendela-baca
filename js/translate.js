@@ -1,0 +1,101 @@
+/* Terjemahan + kamus. Memakai layanan terjemah Google (gratis, tanpa kunci), cadangan MyMemory. */
+const Tr = (() => {
+  const mem = new Map();
+  const GT = 'https://translate.googleapis.com/translate_a/single';
+  const MAX = 2800;
+  const key = (t, sl, tl) => sl + '>' + tl + '|' + t;
+
+  async function fetchT(url, opt, ms = 15000) {
+    const c = new AbortController(); const id = setTimeout(() => c.abort(), ms);
+    try { return await fetch(url, Object.assign({ signal: c.signal }, opt)); } finally { clearTimeout(id); }
+  }
+
+  async function google(text, sl, tl) {
+    const body = new URLSearchParams({ q: text });
+    const r = await fetchT(`${GT}?client=gtx&sl=${sl}&tl=${tl}&dt=t`, {
+      method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }, body
+    });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const d = await r.json();
+    return (d[0] || []).map(s => s[0] || '').join('');
+  }
+  async function mymemory(text, sl, tl) {
+    const r = await fetchT(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(text.slice(0, 480))}&langpair=${sl === 'auto' ? 'en' : sl}|${tl}`);
+    const d = await r.json();
+    if (!d.responseData) throw new Error('mm');
+    return d.responseData.translatedText;
+  }
+  const wait = ms => new Promise(r => setTimeout(r, ms));
+  async function retry(fn, n = 2) { for (let i = 0; ; i++) { try { return await fn(); } catch (e) { if (i >= n - 1) throw e; await wait(500 + i * 700); } } }
+  async function one(text, sl, tl) {
+    try { return await retry(() => google(text, sl, tl)); }
+    catch (e) { return await mymemory(text, sl, tl); }
+  }
+
+  // Terjemahkan satu kelompok teks (sudah dipecah agar muat satu permintaan)
+  async function batch(texts, sl, tl) {
+    if (texts.length === 1) return [await one(texts[0], sl, tl)];
+    try {
+      const joined = texts.join('\n\n');
+      const out = await retry(() => google(joined, sl, tl));
+      const parts = out.split(/\n\s*\n/).map(s => s.trim());
+      if (parts.length === texts.length) return parts;
+    } catch (e) { /* lanjut satu per satu */ }
+    const res = [];
+    for (const t of texts) res.push(await one(t, sl, tl));
+    return res;
+  }
+
+  // Ambil dari cache dulu, sisanya diterjemahkan. onPart(index, hasil) dipanggil per teks.
+  async function many(texts, onPart, sl = 'en', tl = 'id') {
+    const out = new Array(texts.length);
+    const need = [];
+    texts.forEach((t, i) => { const m = mem.get(key(t, sl, tl)); if (m !== undefined) { out[i] = m; onPart && onPart(i, m, true); } else need.push(i); });
+    if (need.length) {
+      const cached = await DB.getMany('tr', need.map(i => key(texts[i], sl, tl)));
+      const still = [];
+      need.forEach((i, n) => { if (cached[n] !== undefined) { out[i] = cached[n]; mem.set(key(texts[i], sl, tl), cached[n]); onPart && onPart(i, cached[n], true); } else still.push(i); });
+      // kelompokkan
+      const groups = []; let g = [], len = 0;
+      for (const i of still) {
+        const L = texts[i].length;
+        if (g.length && (len + L > MAX || g.length >= 25)) { groups.push(g); g = []; len = 0; }
+        g.push(i); len += L + 2;
+      }
+      if (g.length) groups.push(g);
+      let err = null;
+      const run = async (grp) => {
+        const res = await batch(grp.map(i => texts[i].length > 4500 ? texts[i].slice(0, 4500) : texts[i]), sl, tl);
+        const pairs = [];
+        grp.forEach((i, n) => { out[i] = res[n]; mem.set(key(texts[i], sl, tl), res[n]); pairs.push([key(texts[i], sl, tl), res[n]]); onPart && onPart(i, res[n], false); });
+        DB.putMany('tr', pairs);
+      };
+      // dua permintaan berjalan bersamaan
+      let gi = 0;
+      const worker = async () => { while (gi < groups.length) { const grp = groups[gi++]; try { await run(grp); } catch (e) { err = e; grp.forEach(i => onPart && onPart(i, null, false, e)); } } };
+      await Promise.all([worker(), worker()]);
+      if (err && out.every(x => x === undefined)) throw err;
+    }
+    return out;
+  }
+
+  async function lookup(word, sl, tl) {
+    const k = 'dict|' + sl + '>' + tl + '|' + word.toLowerCase();
+    const c = mem.get(k) || await DB.get('tr', k);
+    if (c) return c;
+    let d;
+    try { d = await retry(async () => { const r = await fetchT(`${GT}?client=gtx&sl=${sl}&tl=${tl}&dt=t&dt=bd&dt=rm&q=${encodeURIComponent(word)}`, {}, 10000); if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); }, 3); }
+    catch (e) { const m = await mymemory(word, sl, tl); return { main: m, ph: '', pos: [] }; }
+    let main = '', ph = '';
+    (d[0] || []).forEach(s => { if (s[0]) main += s[0]; if (s[3] && !ph) ph = s[3]; });
+    const pos = (d[1] || []).map(p => ({ pos: p[0], terms: (p[1] || []).slice(0, 6), rev: (p[2] || []).map(x => [x[0], x[1] || []]) }));
+    const res = { main: main.trim(), ph, pos };
+    mem.set(k, res); DB.put('tr', res, k);
+    return res;
+  }
+
+  async function clearCache() { mem.clear(); await DB.clear('tr'); }
+  return { many, one: (t, sl = 'en', tl = 'id') => many([t], null, sl, tl).then(r => r[0]), lookup, clearCache };
+})();
+
+const POS_ID = { noun: 'kata benda', verb: 'kata kerja', adjective: 'kata sifat', adverb: 'kata keterangan', pronoun: 'kata ganti', preposition: 'kata depan', conjunction: 'kata hubung', interjection: 'kata seru', abbreviation: 'singkatan', phrase: 'frasa', prefix: 'awalan', suffix: 'akhiran', article: 'kata sandang', particle: 'partikel' };
