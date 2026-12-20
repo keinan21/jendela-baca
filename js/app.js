@@ -1,5 +1,5 @@
 /* Jendela Baca — aplikasi utama */
-const VERSION = 6, VERSION_DATE = '21 Des 2026';
+const VERSION = 7, VERSION_DATE = '21 Des 2026';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -349,6 +349,7 @@ $$('.seg [data-lang]').forEach(b => b.addEventListener('click', () => {
   if (lang() === b.dataset.lang) return;
   Settings.set('lang', b.dataset.lang); setLangButtons();
   rv && rv.refreshText(); wv && wv.refreshText(); applyFrameLang();
+  if (window.JBNative) { JBNative.clearOverlay(); if (ocrAuto) { clearTimeout(ocrT); ocrT = setTimeout(ocrRun, 300); } }
 }));
 function statusSet(elId, text, state) {
   const s = $(elId);
@@ -408,7 +409,7 @@ async function openBook(id) {
     statusSet('#rdStatus', 'Buku tidak bisa dibuka: ' + e.message, 'warn');
   }
 }
-function applyReaderLayout() { if (!rv || !rv.doc) return; const a = rv.anchor(); rv.render(); rv.els.forEach((d, i) => { const s = d.querySelector('.tx'); if (s && rv.tr[i] && lang() === 'id') { s.textContent = rv.tr[i]; d.classList.remove('pending'); } else if (s && lang() === 'id' && !rv.tr[i]) d.classList.add('pending'); }); rv.scrollToBlock(a.i, false); renderSide(); }
+function applyReaderLayout() { if (!rv || !rv.doc) return; const a = rv.anchor(); rv.render(); rv.els.forEach((d, i) => { const s = d.querySelector('.tx'); if (s && rv.needTr() && rv.tr[i]) { s.textContent = rv.tr[i]; d.classList.remove('pending'); } else if (s && rv.needTr() && !rv.tr[i]) d.classList.add('pending'); }); rv.scrollToBlock(a.i, false); renderSide(); }
 function readerProgress(sec, blk, frac) {
   if (!book || !rv.doc) return;
   const n = rv.doc.sections.length;
@@ -1214,7 +1215,7 @@ function ocrRun() {
   if (!rects.length) return;
   // tunggu gambar halaman selesai digambar
   if ($$('#rdArea .pdfpage').some(p => { const r = p.getBoundingClientRect(); const ar = $('#rdArea').getBoundingClientRect(); return r.bottom > ar.top && r.top < ar.bottom && !p.querySelector('canvas'); })) { clearTimeout(ocrT); ocrT = setTimeout(ocrRun, 400); return; }
-  if (JBNative.translateRegions) JBNative.translateRegions(JSON.stringify({ dpr: devicePixelRatio, rects, force: true, quiet: ocrAuto }));
+  if (JBNative.translateRegions) JBNative.translateRegions(JSON.stringify({ dpr: devicePixelRatio, rects, force: true, quiet: ocrAuto, tl: lang() }));
   else JBNative.translateScreen(lang());
 }
 function setOcrAuto(on) {

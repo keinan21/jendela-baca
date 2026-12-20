@@ -123,10 +123,11 @@ class ScreenTranslator(private val act: Activity, private val overlay: FrameLayo
     private var regions: List<Rect> = emptyList()
 
     /** regions: area gambar (dalam piksel layar target) yang boleh diterjemahkan; kosong = seluruh layar. */
-    fun run(target: View, regs: List<Rect> = emptyList(), force: Boolean = false, quietMode: Boolean = false) {
-        if (busy) { if (force) pending = { run(target, regs, true, quietMode) } else status("Masih membaca tulisan…", 1500); return }
+    private var target = "id"
+    fun run(target: View, regs: List<Rect> = emptyList(), force: Boolean = false, quietMode: Boolean = false, tl: String = "id") {
+        if (busy) { if (force) pending = { run(target, regs, true, quietMode, tl) } else status("Masih membaca tulisan…", 1500); return }
         if (showing && !force) { clear(); return }
-        regions = regs; quiet = quietMode
+        regions = regs; quiet = quietMode; this.target = tl
         busy = true
         gen++; boxes = 0
         main.removeCallbacks(hideBanner); overlay.removeAllViews(); overlay.visibility = View.GONE; banner = null
@@ -215,7 +216,7 @@ class ScreenTranslator(private val act: Activity, private val overlay: FrameLayo
         val prep = bubbles.map { prepare(it.lines) }
         status("Menerjemahkan ${bubbles.size} teks…")
         Translator.pool.execute {
-            val res = try { Translator.translate(prep.map { it.first }, "en", "id") } catch (e: Exception) { List(prep.size) { null } }
+            val res = try { Translator.translate(prep.map { it.first }, "auto", target) } catch (e: Exception) { List(prep.size) { null } }
             main.post {
                 if (g != gen) { finish(); return@post }
                 finish()
@@ -224,6 +225,9 @@ class ScreenTranslator(private val act: Activity, private val overlay: FrameLayo
                 val W = overlay.width; val H = overlay.height
                 bubbles.forEachIndexed { i, b ->
                     var r = res[i] ?: return@forEachIndexed
+                    // tulisan yang sudah berbahasa tujuan tidak perlu ditutup
+                    val norm = { x: String -> x.lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), "") }
+                    if (norm(r) == norm(prep[i].first)) return@forEachIndexed
                     if (prep[i].second) r = r.uppercase()
                     val box = Rect(b.box)
                     // beri ruang sedikit lebih lebar agar kata tidak terpotong di tengah
@@ -250,7 +254,7 @@ class ScreenTranslator(private val act: Activity, private val overlay: FrameLayo
                     overlay.addView(tv, lp); shown++
                 }
                 boxes = shown
-                if (shown == 0) { status("Terjemahan gagal. Periksa internet.", 3500); return@post }
+                if (shown == 0) { if (!quiet) status(if (res.any { it != null }) "Tulisan di gambar sudah dalam bahasa ${if (target == "en") "Inggris" else "Indonesia"}" else "Terjemahan gagal. Periksa internet.", 3500); return@post }
                 if (quiet) { overlay.visibility = View.VISIBLE; return@post }
                 val close = TextView(act)
                 close.text = "Tutup terjemahan gambar"
@@ -269,10 +273,10 @@ class ScreenTranslator(private val act: Activity, private val overlay: FrameLayo
     }
 }
 
-data class OcrReq(val rects: List<Rect>, val force: Boolean, val quiet: Boolean)
+data class OcrReq(val rects: List<Rect>, val force: Boolean, val quiet: Boolean, val tl: String)
 fun parseReq(json: String?): OcrReq = try {
-    val o = org.json.JSONObject(json ?: "{}"); OcrReq(parseRegions(json), o.optBoolean("force"), o.optBoolean("quiet"))
-} catch (e: Exception) { OcrReq(emptyList(), false, false) }
+    val o = org.json.JSONObject(json ?: "{}"); OcrReq(parseRegions(json), o.optBoolean("force"), o.optBoolean("quiet"), o.optString("tl", "id").ifBlank { "id" })
+} catch (e: Exception) { OcrReq(emptyList(), false, false, "id") }
 
 /** Mengubah daftar area dari halaman web (piksel CSS) menjadi piksel layar. */
 fun parseRegions(json: String?): List<Rect> = try {

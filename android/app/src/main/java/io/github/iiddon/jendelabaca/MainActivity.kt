@@ -227,8 +227,8 @@ class MainActivity : Activity() {
             if (u.isEmpty()) pickFolder() else scanTree(Uri.parse(u), false)
         }
         @JavascriptInterface fun takeWords(): String = WordBook.take(this@MainActivity)
-        @JavascriptInterface fun translateScreen(lang: String) { main.post { ocr.run(web) } }
-        @JavascriptInterface fun translateRegions(json: String) { val q = parseReq(json); main.post { ocr.run(web, q.rects, q.force, q.quiet) } }
+        @JavascriptInterface fun translateScreen(lang: String) { main.post { ocr.run(web, tl = lang) } }
+        @JavascriptInterface fun translateRegions(json: String) { val q = parseReq(json); main.post { ocr.run(web, q.rects, q.force, q.quiet, q.tl) } }
         @JavascriptInterface fun clearOverlay() { if (ocr.showing) ocr.clear() }
         @JavascriptInterface fun setBarColor(hex: String, dark: Boolean) {
             main.post {

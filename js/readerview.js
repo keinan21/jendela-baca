@@ -2,7 +2,7 @@
 class ReaderView {
   constructor(area, opts) {
     this.area = area; this.o = opts;
-    this.doc = null; this.sec = 0; this.blocks = []; this.els = []; this.tr = []; this.gen = 0;
+    this.doc = null; this.sec = 0; this.blocks = []; this.els = []; this.trs = {}; this.gen = 0;
     this.marks = new Map(); this.markMode = false; this.speaking = false;
     this.inner = document.createElement('div'); this.inner.className = 'rd-inner';
     this.inner.style.touchAction = 'pan-y';
@@ -10,6 +10,10 @@ class ReaderView {
     this._bind();
   }
   get lang() { return this.o.getLang(); }
+  // bahasa asli buku (dikenali otomatis); bila sama dengan bahasa tujuan, teks asli yang ditampilkan
+  get src() { return (this.doc && this.doc.srcLang) || 'en'; }
+  needTr() { return this.lang !== this.src; }
+  get tr() { if (!this.trs) this.trs = {}; return this.trs[this.lang] || (this.trs[this.lang] = new Array(this.blocks.length)); }
   paged() { return this.o.paged && this.o.paged(); }
   scroller() { return this.paged() ? this.inner : this.area; }
 
@@ -62,7 +66,12 @@ class ReaderView {
     try { blocks = await this.doc.load(sec); } catch (e) { blocks = [{ t: 'p', x: 'Bagian ini tidak bisa dibaca: ' + e.message }]; }
     if (g !== this.gen) return;
     if (this._io) { this._io.disconnect(); this._io = null; }
-    this.blocks = blocks; this.tr = new Array(blocks.length);
+    this.blocks = blocks; this.trs = {};
+    if (!this.doc.srcLang) {
+      const sample = blocks.filter(b => b.x && b.x.length > 20 && !['pre', 'linkset', 'pgmark'].includes(b.t)).slice(0, 8).map(b => b.x);
+      if (sample.length) { const l = await Tr.detect(sample); if (l && g === this.gen) this.doc.srcLang = l; }
+      if (g !== this.gen) return;
+    }
     this.marks = this.o.getMarks ? await this.o.getMarks(sec) : new Map();
     this.render();
     if (atEnd && this.paged()) this.inner.scrollLeft = this.lastPage() * this.pageStep();
@@ -96,7 +105,7 @@ class ReaderView {
         det.appendChild(this._links(b.links)); d.appendChild(det);
       } else {
         const s = document.createElement('span'); s.className = 'tx'; s.textContent = b.x; d.appendChild(s);
-        if (this.lang === 'id') d.classList.add('pending');
+        if (this.needTr()) d.classList.add('pending');
         if (b.links) d.appendChild(this._links(b.links));
       }
       const m = this.marks.get(i);
@@ -126,16 +135,19 @@ class ReaderView {
     ls.forEach(l => { if (!l.u) return; const b = document.createElement('button'); b.dataset.url = l.u; b.textContent = l.t; w.appendChild(b); });
     return w;
   }
-  _txt(i) { const b = this.blocks[i]; return this.lang === 'id' ? (this.tr[i] || b.x) : b.x; }
+  _txt(i) { const b = this.blocks[i]; return this.needTr() ? (this.tr[i] || b.x) : b.x; }
+  shownLang(i) { return this.needTr() && this.tr[i] ? this.lang : this.src; }
   refreshText() {
     const a = this.anchor();
     this.els.forEach((d, i) => {
       const s = d.querySelector('.tx'); if (!s) return;
       s.textContent = this._txt(i);
-      d.classList.toggle('pending', this.lang === 'id' && !this.tr[i]);
+      d.classList.toggle('pending', this.needTr() && !this.tr[i]);
       const o = d.querySelector('.orig'); if (o) { o.remove(); }
     });
     this.scrollToBlock(a.i, false, a.off);
+    if (this.needTr() && this.tr.filter(Boolean).length < this.blocks.filter(b => b.x).length) this._translateAll(a.i, this.gen);
+    else this.o.onStatus && this.o.onStatus(this.needTr() ? 'Bagian ini sudah diterjemahkan' : '', 'done');
   }
   toggleOrig(i) {
     const d = this.els[i]; if (!d) return; const b = this.blocks[i]; if (!b.x) return;
@@ -143,12 +155,20 @@ class ReaderView {
     if (o) { o.remove(); return; }
     const box = document.createElement('span'); box.className = 'orig';
     const lab = document.createElement('small');
-    if (this.lang === 'id') { lab.textContent = 'TEKS ASLI · ketuk lagi untuk tutup'; box.append(lab, document.createTextNode(b.x)); }
-    else { lab.textContent = 'TERJEMAHAN · ketuk lagi untuk tutup'; box.append(lab, document.createTextNode(this.tr[i] || 'Sedang diterjemahkan…')); }
+    if (this.needTr()) { lab.textContent = 'TEKS ASLI · ketuk lagi untuk tutup'; box.append(lab, document.createTextNode(b.x)); }
+    else {
+      // teks sudah dalam bahasa pilihan: tampilkan terjemahan ke bahasa yang satunya
+      const other = this.lang === 'id' ? 'en' : 'id';
+      lab.textContent = (other === 'id' ? 'TERJEMAHAN INDONESIA' : 'ENGLISH TRANSLATION') + ' · ketuk lagi untuk tutup';
+      const t = document.createTextNode('Sedang diterjemahkan…'); box.append(lab, t);
+      Tr.one(b.x, 'auto', other).then(r => { t.textContent = r || 'Belum bisa diterjemahkan'; }).catch(() => { t.textContent = 'Belum bisa diterjemahkan'; });
+    }
     const tx = d.querySelector('.tx'); tx.after(box);
   }
 
   async _translateAll(start, g) {
+    if (!this.needTr()) { this.o.onStatus && this.o.onStatus('', 'done'); return; }
+    const tl = this.lang, store = this.tr;
     const idx = [];
     const ok = i => this.blocks[i].x && !['img', 'pdfimg', 'linkset', 'pre', 'pgmark'].includes(this.blocks[i].t);
     for (let i = start; i < this.blocks.length; i++) if (ok(i)) idx.push(i);
@@ -166,11 +186,11 @@ class ReaderView {
           if (g !== this.gen) return;
           const i = part[k]; done++;
           if (res == null) { failed++; return; }
-          this.tr[i] = res;
+          store[i] = res;
           const d = this.els[i];
-          if (d && this.lang === 'id') { const s = d.querySelector('.tx'); if (s) s.textContent = res; d.classList.remove('pending'); }
+          if (d && this.lang === tl) { const s = d.querySelector('.tx'); if (s) s.textContent = res; d.classList.remove('pending'); }
           upd();
-        });
+        }, 'auto', tl);
       } catch (e) { failed += part.length; }
     }
     if (g !== this.gen) return;
@@ -183,7 +203,7 @@ class ReaderView {
     const ns = this.sec + 1;
     if (this.doc && ns < this.doc.sections.length && !this.doc.sections[ns].pre) {
       this.doc.sections[ns].pre = true;
-      try { const nb = await this.doc.load(ns); const t = nb.filter(b => b.x && !['img', 'pdfimg', 'linkset', 'pre'].includes(b.t)).slice(0, 30).map(b => b.x); if (t.length) Tr.many(t).catch(() => {}); } catch (e) {}
+      try { const nb = await this.doc.load(ns); const t = nb.filter(b => b.x && !['img', 'pdfimg', 'linkset', 'pre'].includes(b.t)).slice(0, 30).map(b => b.x); if (t.length && this.needTr()) Tr.many(t, null, 'auto', this.lang).catch(() => {}); } catch (e) {}
     }
   }
   retry() { this._translateAll(this.anchor().i, this.gen); }
@@ -280,7 +300,8 @@ class ReaderView {
     if (window.CSS && CSS.highlights && window.Highlight) { const r = new Range(); r.setStart(node, a); r.setEnd(node, b); CSS.highlights.set('word', new Highlight(r)); }
     const blkEl = tx.closest('.blk'); const i = +blkEl.dataset.i;
     const isOrig = tx.classList.contains('orig');
-    const shownLang = isOrig ? (this.lang === 'id' ? 'en' : 'id') : (this.lang === 'id' && this.tr[i] ? 'id' : 'en');
+    const L = isOrig ? (this.needTr() ? this.src : (this.lang === 'id' ? 'en' : 'id')) : this.shownLang(i);
+    const shownLang = L === 'id' ? 'id' : 'en';
     this.o.onWord && this.o.onWord({ word: w, lang: shownLang, block: this.blocks[i], tr: this.tr[i], sec: this.sec, i });
   }
   clearWord() { if (window.CSS && CSS.highlights) CSS.highlights.delete('word'); }
@@ -305,8 +326,9 @@ class ReaderView {
       const el = this.els[i]; el.classList.add('speaking');
       if (!this.paged()) { const r = el.getBoundingClientRect(), ar = this.area.getBoundingClientRect(); if (r.top < ar.top + 20 || r.bottom > ar.bottom - 20) this.area.scrollTo({ top: el.offsetTop - 60, behavior: 'smooth' }); }
       else { const step = this.pageStep(); const p = Math.floor(el.offsetLeft / step) * step; if (Math.abs(this.inner.scrollLeft - p) > 4) this.inner.scrollLeft = p; }
-      const useId = this.lang === 'id' && this.tr[i];
-      const ok = await Say.speak(this._txt(i), useId ? 'id-ID' : 'en-US', Settings.get('rate') || 1);
+      const sl = this.shownLang(i);
+      const voice = { id: 'id-ID', en: 'en-US', ja: 'ja-JP', ko: 'ko-KR', zh: 'zh-CN', ms: 'ms-MY' }[sl] || sl;
+      const ok = await Say.speak(this._txt(i), voice, Settings.get('rate') || 1);
       if (!ok || this.speakRun !== run) return;
       i++; nextOne();
     };

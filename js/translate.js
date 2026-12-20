@@ -112,7 +112,17 @@ const Tr = (() => {
   }
 
   async function clearCache() { mem.clear(); await DB.clear('tr'); }
-  return { many, one: (t, sl = 'en', tl = 'id') => many([t], null, sl, tl).then(r => r[0]), lookup, clearCache };
+  // mengenali bahasa asli dari beberapa contoh teks
+  async function detect(texts) {
+    try {
+      const body = new URLSearchParams(); texts.slice(0, 8).forEach(t => body.append('q', t.slice(0, 300)));
+      const r = await fetchT('https://translate.googleapis.com/translate_a/t?client=gtx&sl=auto&tl=en&dt=t', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }, body }, 10000);
+      const d = await r.json(); const cnt = {};
+      (Array.isArray(d) ? d : []).forEach(x => { const l = Array.isArray(x) ? x[1] : null; if (l) cnt[l] = (cnt[l] || 0) + 1; });
+      return Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a])[0] || 'en';
+    } catch (e) { return null; }
+  }
+  return { detect, many, one: (t, sl = 'en', tl = 'id') => many([t], null, sl, tl).then(r => r[0]), lookup, clearCache };
 })();
 
 const POS_ID = { noun: 'kata benda', verb: 'kata kerja', adjective: 'kata sifat', adverb: 'kata keterangan', pronoun: 'kata ganti', preposition: 'kata depan', conjunction: 'kata hubung', interjection: 'kata seru', abbreviation: 'singkatan', phrase: 'frasa', prefix: 'awalan', suffix: 'akhiran', article: 'kata sandang', particle: 'partikel' };

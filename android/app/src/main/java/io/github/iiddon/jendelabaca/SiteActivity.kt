@@ -180,7 +180,7 @@ class SiteActivity : Activity() {
             val raw = try { org.json.JSONTokener(res).nextValue() as? String } catch (e: Exception) { null }
             val r = parseRegions(raw)
             if (force && r.isEmpty()) return@evaluateJavascript
-            ocr.run(web, r, force, force)
+            ocr.run(web, r, force, force, lang)
         }
     }
 
@@ -188,6 +188,7 @@ class SiteActivity : Activity() {
         lang = if (lang == "id") "en" else "id"
         langBtn.text = if (lang == "id") "ID" else "EN"
         web.evaluateJavascript("window.__jbLang=" + JSONObject.quote(lang) + ";window.__jbtSetLang&&window.__jbtSetLang(" + JSONObject.quote(lang) + ")", null)
+        ocr.clear(); main.removeCallbacks(autoRun); if (auto) main.postDelayed(autoRun, 300)
     }
 
     override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
