@@ -2,8 +2,8 @@
 
 Aplikasi baca dengan terjemahan langsung Inggris → Indonesia.
 
-- Buka **PDF, EPUB, DOCX, TXT, HTML** dari perangkat. Teks langsung diganti bahasa Indonesia; ketuk paragraf untuk melihat teks asli.
-- **Browser Mode Baca**: buka situs berbahasa Inggris, isinya diterjemahkan dan bisa disimpan ke rak. Tombol *Tampilan situs* membuka versi asli situs lewat Google Terjemahan.
+- Buka **PDF, EPUB, DOCX, TXT, HTML** dari perangkat, satu per satu atau **satu folder sekaligus** (dikelompokkan per folder di rak). Teks langsung diganti bahasa Indonesia; ketuk paragraf untuk melihat teks asli.
+- **Browser**: mode **Asli** menampilkan situs seperti aslinya dengan teks yang diterjemahkan; mode **Baca** hanya isi artikel. Situs yang isinya dimuat lewat skrip otomatis dibuka di Mode Baca. Ikon ↗ membuka situs lewat Google Terjemahan.
 - **Kamus ketuk kata**: tekan lama sebuah kata untuk melihat arti, pengucapan, dan menyimpannya ke Kosakata.
 - **Kosakata & kartu kilat**, **highlight & catatan**, **baca keras**, **rak buku** yang mengingat posisi terakhir.
 - 26 **tema hidup** (termasuk Kontras Tinggi dan Ramah Buta Warna), mode terang/gelap/otomatis, bisa dipasang sebagai aplikasi (PWA).

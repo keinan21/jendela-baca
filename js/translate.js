@@ -59,7 +59,7 @@ const Tr = (() => {
       const groups = []; let g = [], len = 0;
       for (const i of still) {
         const L = texts[i].length;
-        if (g.length && (len + L > MAX || g.length >= 25)) { groups.push(g); g = []; len = 0; }
+        if (g.length && (len + L > MAX || g.length >= 60)) { groups.push(g); g = []; len = 0; }
         g.push(i); len += L + 2;
       }
       if (g.length) groups.push(g);

@@ -17,7 +17,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link id="fontBase" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Literata:ital,wght@0,400;0,600;1,400&family=Fraunces:wght@600;700&display=swap">
 <link id="fontTheme" rel="stylesheet" href="">
-<link rel="stylesheet" href="css/app.css?v=1">
+<link rel="stylesheet" href="css/app.css?v=2">
 </head>
 <body data-card="glass">
 <div id="bgLayer" aria-hidden="true"><div id="particles"></div><div id="deco"></div></div>
@@ -28,7 +28,6 @@
   <section class="screen" id="s-home" data-screen="home">
     <header class="home-head">
       <div class="home-title">
-        <span class="greet" id="greet">Selamat datang.</span>
         <h1 class="brand">Jendela Baca</h1>
       </div>
       <button class="icon-btn" id="btnThemeTop" aria-label="Pilih tema"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="8.5" cy="10" r="1.3"/><circle cx="12" cy="7.5" r="1.3"/><circle cx="15.5" cy="10" r="1.3"/><path d="M12 21c-1.5 0-2-1.2-1.5-2.3.6-1.2 0-2.2-1.5-2.2"/></svg></button>
@@ -38,7 +37,7 @@
         <div class="quick">
           <button class="big-btn primary" id="btnOpenFile">
             <svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M12 12v6M9 15h6"/></svg>
-            <b>Buka file</b><small>PDF · EPUB · TXT · DOCX</small>
+            <b>Buka file</b><small>File atau folder</small>
           </button>
           <button class="big-btn" id="btnOpenWeb">
             <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg>
@@ -70,6 +69,7 @@
       </select>
     </header>
     <div class="scroll pad">
+      <div id="shelfFolders"></div>
       <div class="shelf-grid" id="shelfGrid"></div>
     </div>
   </section>
@@ -116,12 +116,15 @@
         <div class="seg small" role="group" aria-label="Bahasa tampilan">
           <button data-lang="en">EN</button><button data-lang="id" class="on">ID</button>
         </div>
-        <button class="chip" id="webSiteView"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg>Tampilan situs</button>
+        <div class="seg small" role="group" aria-label="Cara tampil situs">
+          <button data-wmode="asli">Asli</button><button data-wmode="baca">Baca</button>
+        </div>
+        <button class="icon-btn ghost small" id="webSiteView" aria-label="Buka di Google Terjemahan (tab baru)"><svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></button>
         <button class="icon-btn ghost aa small" id="webAa" aria-label="Pengaturan teks">Aa</button>
       </div>
     </header>
     <div class="status" id="webStatus"></div>
-    <div class="reader-wrap"><div class="reader-area" id="webArea"></div></div>
+    <div class="reader-wrap"><div class="reader-area" id="webArea"></div><div class="web-frame" id="webFrameWrap" hidden></div></div>
     <footer class="web-foot">
       <button class="tool" id="webBack" aria-label="Halaman sebelumnya"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
       <button class="tool" id="webFwd" aria-label="Halaman berikutnya"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
@@ -191,12 +194,13 @@
 <div id="dlgWrap" class="dlg-wrap" hidden><div class="dlg" role="alertdialog" aria-modal="true" id="dlg"></div></div>
 <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 <input type="file" id="fileInput" accept=".pdf,.epub,.txt,.text,.md,.html,.htm,.xhtml,.docx,application/pdf,application/epub+zip,text/plain,text/html,application/vnd.openxmlformats-officedocument.wordprocessingml.document" multiple hidden>
+<input type="file" id="folderInput" webkitdirectory multiple hidden>
 
-<script src="js/store.js?v=1"></script>
-<script src="js/translate.js?v=1"></script>
-<script src="js/parsers.js?v=1"></script>
-<script src="js/themes.js?v=1"></script>
-<script src="js/readerview.js?v=1"></script>
-<script src="js/app.js?v=1"></script>
+<script src="js/store.js?v=2"></script>
+<script src="js/translate.js?v=2"></script>
+<script src="js/parsers.js?v=2"></script>
+<script src="js/themes.js?v=2"></script>
+<script src="js/readerview.js?v=2"></script>
+<script src="js/app.js?v=2"></script>
 </body>
 </html>

@@ -1,5 +1,5 @@
 /* Jendela Baca — aplikasi utama */
-const VERSION = 1, VERSION_DATE = '21 Des 2026';
+const VERSION = 2, VERSION_DATE = '21 Des 2026';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -154,7 +154,6 @@ function sortBooks(by) {
 }
 function bookPct(b) { return Math.round((b.pct || 0) * 100); }
 async function renderHome() {
-  $('#greet').textContent = Themes.greeting(Settings.get('name'));
   const recent = sortBooks('opened');
   const c = recent.filter(b => b.opened).find(b => (b.pct || 0) < 0.995) || recent.find(b => b.opened) || recent[0];
   const box = $('#continueBox');
@@ -180,9 +179,9 @@ async function renderHome() {
 onShow.home = () => { renderHome(); };
 $('#s-home').addEventListener('click', e => {
   const o = e.target.closest('[data-open]'); if (o) { openBook(o.dataset.open); return; }
-  if (e.target.closest('#addTile')) $('#fileInput').click();
+  if (e.target.closest('#addTile')) openImport();
 });
-$('#btnOpenFile').onclick = () => $('#fileInput').click();
+$('#btnOpenFile').onclick = () => openImport();
 $('#btnOpenWeb').onclick = () => { stack = ['home', 'browser']; render('home'); setTimeout(() => !web.cur && $('#webUrl').focus(), 250); };
 $('#btnShelfAll').onclick = () => show('shelf');
 $('#btnThemeTop').onclick = () => show('themes');
@@ -190,22 +189,35 @@ $('#statCard').onclick = () => { stack = ['home', 'vocab']; render('home'); };
 let rT = null; addEventListener('resize', () => { clearTimeout(rT); rT = setTimeout(() => { if (cur() === 'home') renderHome(); if (cur() === 'reader' && rv) { applyReaderLayout(); } }, 200); });
 
 /* ===================== rak ===================== */
+let shelfFolder = '';
+const topFolder = b => (b.folder || '').split('/')[0];
 function renderShelf() {
   const by = Settings.get('shelfSort'); $('#shelfSort').value = by;
-  const list = sortBooks(by);
+  const all = sortBooks(by);
+  const names = [...new Set(all.map(topFolder).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  if (shelfFolder && shelfFolder !== '__none' && !names.includes(shelfFolder)) shelfFolder = '';
+  const chip = (v, l, n) => `<button class="chip ${shelfFolder === v ? 'on' : ''}" data-folder="${esc(v)}">${v && v !== '__none' ? '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>' : ''}${esc(l)} · ${n}</button>`;
+  const loose = all.filter(b => !topFolder(b)).length;
+  $('#shelfFolders').innerHTML = names.length ? `<div class="folder-chips">${chip('', 'Semua', all.length)}${names.map(n => chip(n, n, all.filter(b => topFolder(b) === n).length)).join('')}${loose ? chip('__none', 'Tanpa folder', loose) : ''}</div>` +
+    (shelfFolder && shelfFolder !== '__none' && shelfFolder !== 'Situs web' ? `<div class="folder-bar"><span>Folder <b style="color:var(--text)">${esc(shelfFolder)}</b></span><button class="btn" id="rescan">Cek file baru</button></div>` : '') : '';
+  const list = !shelfFolder ? all : all.filter(b => shelfFolder === '__none' ? !topFolder(b) : topFolder(b) === shelfFolder);
   $('#shelfGrid').innerHTML = list.length ? list.map(b => `<div class="book"><button class="book" data-open="${b.id}" style="width:100%">${coverHtml(b)}<span class="t">${esc(b.title)}</span><span class="pbar"><i style="width:${bookPct(b)}%"></i></span></button><button class="menu" data-menu="${b.id}" aria-label="Pilihan untuk ${esc(b.title)}">${SVG.dots}</button></div>`).join('')
     : `<div class="empty" style="grid-column:1/-1">${SVG.book}<span>Rak masih kosong.</span><button class="btn primary" id="shelfAdd">Buka file</button></div>`;
 }
 onShow.shelf = renderShelf;
+$('#shelfFolders').addEventListener('click', e => {
+  const c = e.target.closest('[data-folder]'); if (c) { shelfFolder = c.dataset.folder; renderShelf(); return; }
+  if (e.target.closest('#rescan')) rescanFolder(shelfFolder);
+});
 $('#shelfSort').onchange = e => { Settings.set('shelfSort', e.target.value); renderShelf(); };
 $('#shelfGrid').addEventListener('click', e => {
   const o = e.target.closest('[data-open]'); if (o) { openBook(o.dataset.open); return; }
-  if (e.target.closest('#shelfAdd')) { $('#fileInput').click(); return; }
+  if (e.target.closest('#shelfAdd')) { openImport(); return; }
   const m = e.target.closest('[data-menu]'); if (m) bookMenu(m.dataset.menu);
 });
 function bookMenu(id) {
   const b = books.find(x => x.id === id); if (!b) return;
-  const sh = openSheet(`<h3>${esc(b.title)}</h3><p class="hint">${FMT[b.type]} · ditambahkan ${fmtDate(b.added)} · ${bookPct(b)}% dibaca</p>
+  const sh = openSheet(`<h3>${esc(b.title)}</h3><p class="hint">${FMT[b.type]}${b.folder ? ' · folder ' + esc(b.folder) : ''} · ditambahkan ${fmtDate(b.added)} · ${bookPct(b)}% dibaca</p>
     <button class="list-btn" data-a="open">${SVG.book}Buka</button>
     ${b.url ? `<button class="list-btn" data-a="web">${SVG.globe}Buka situs aslinya</button>` : ''}
     <button class="list-btn" data-a="del" style="color:#E5484D"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>Hapus dari rak</button>`);
@@ -222,29 +234,88 @@ function bookMenu(id) {
   };
 }
 
-/* ===================== impor file ===================== */
+/* ===================== impor file & folder ===================== */
+const SUPPORTED = /\.(pdf|epub|docx|txt|text|md|markdown|html?|xhtml)$/i;
+function openImport() {
+  const sh = openSheet(`<h3>Tambah ke rak</h3>
+    <button class="import-opt" data-imp="file"><svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg><span><b>Pilih file</b><small>Satu atau beberapa file sekaligus</small></span></button>
+    <button class="import-opt" data-imp="folder"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span><b>Pilih folder</b><small>Semua PDF, EPUB, DOCX & TXT di dalamnya masuk rak</small></span></button>`);
+  sh.querySelector('[data-imp=file]').onclick = () => { closeSheet(); $('#fileInput').click(); };
+  sh.querySelector('[data-imp=folder]').onclick = () => { closeSheet(); pickFolder(); };
+}
 $('#fileInput').addEventListener('change', async e => {
   const files = [...e.target.files]; e.target.value = '';
-  let last = null;
-  for (const f of files) {
+  await importFiles(files.map(f => ({ file: f, folder: '' })), { openLast: files.length === 1 });
+});
+$('#folderInput').addEventListener('change', async e => {
+  const files = [...e.target.files]; e.target.value = '';
+  const items = files.map(f => { const p = (f.webkitRelativePath || f.name).split('/'); p.pop(); return { file: f, folder: p.join('/') }; });
+  if (!items.length) return;
+  await importFiles(items, { folder: (items[0].folder || '').split('/')[0] });
+});
+async function walkDir(dir, path, out, depth = 0) {
+  for await (const [name, h] of dir.entries()) {
+    if (out.length >= 400) break;
+    if (name.startsWith('.')) continue;
+    if (h.kind === 'file') { if (SUPPORTED.test(name)) out.push({ file: await h.getFile(), folder: path }); }
+    else if (depth < 5) await walkDir(h, path + '/' + name, out, depth + 1);
+  }
+  return out;
+}
+async function pickFolder() {
+  if (window.showDirectoryPicker) {
+    let dir;
+    try { dir = await window.showDirectoryPicker({ mode: 'read' }); }
+    catch (e) { if (e.name === 'AbortError') return; $('#folderInput').click(); return; }
+    toast(`Membaca folder ${dir.name}…`, null, null, 30000);
     try {
-      toast(`Membuka ${f.name}…`, null, null, 20000);
+      const items = await walkDir(dir, dir.name, []);
+      try { await DB.put('files', dir, 'dir:' + dir.name); } catch (e) {}
+      await importFiles(items, { folder: dir.name });
+    } catch (e) { toast('Folder tidak bisa dibaca: ' + e.message, null, null, 5000); }
+  } else $('#folderInput').click();
+}
+async function importFiles(items, { openLast = false, folder = null } = {}) {
+  items = items.filter(it => SUPPORTED.test(it.file.name));
+  if (!items.length) { toast(folder != null ? 'Tidak ada PDF, EPUB, DOCX atau TXT di folder itu' : 'Format file ini belum didukung', null, null, 4000); return; }
+  await loadBooks();
+  const have = new Set(books.map(b => `${b.name}|${b.size}`));
+  let added = 0, skipped = 0, failed = 0, last = null;
+  for (let i = 0; i < items.length; i++) {
+    const { file: f, folder: fd } = items[i];
+    if (have.has(`${f.name}|${f.size}`)) { skipped++; continue; }
+    toast(items.length > 1 ? `Menambahkan ${i + 1} dari ${items.length}: ${f.name}` : `Membuka ${f.name}…`, null, null, 60000);
+    try {
       const doc = await Parsers.parseFile(f);
       const id = 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
-      const rec = { id, title: doc.title || f.name, author: doc.author || '', type: doc.type, size: f.size, name: f.name, added: Date.now(), opened: 0, sec: 0, blk: 0, pct: 0, nSec: doc.sections.length, cover: doc.cover || null, posLabel: 'Belum dibuka' };
+      const rec = { id, title: doc.title || f.name, author: doc.author || '', type: doc.type, size: f.size, name: f.name, folder: fd || '', added: Date.now(), opened: 0, sec: 0, blk: 0, pct: 0, nSec: doc.sections.length, cover: doc.cover || null, posLabel: 'Belum dibuka' };
       await DB.put('files', f, id);
       await DB.put('books', rec);
-      docCache.set(id, doc);
-      last = id;
-      hideToast();
-    } catch (err) {
-      console.error(err);
-      toast(`${f.name} tidak bisa dibuka: ${err.message || 'format tidak dikenal'}`, null, null, 5000);
-    }
+      if (items.length <= 3) docCache.set(id, doc);
+      have.add(`${f.name}|${f.size}`); added++; last = id;
+    } catch (err) { console.error(err); failed++; }
   }
+  hideToast();
   await loadBooks();
-  if (last) openBook(last);
-});
+  if (openLast && last) { openBook(last); return; }
+  if (items.length === 1 && failed) { toast(`${items[0].file.name} tidak bisa dibuka`, null, null, 4500); return; }
+  const parts = [`${added} buku ditambahkan`]; if (skipped) parts.push(`${skipped} sudah ada`); if (failed) parts.push(`${failed} gagal dibaca`);
+  if (folder != null) { shelfFolder = folder; if (cur() !== 'shelf') show('shelf'); else renderShelf(); }
+  else if (cur() === 'home') renderHome(); else if (cur() === 'shelf') renderShelf();
+  toast(parts.join(' · '), null, null, 4500);
+}
+async function rescanFolder(name) {
+  const dir = await DB.get('files', 'dir:' + name);
+  if (!dir || !dir.queryPermission) { pickFolder(); return; }
+  try {
+    let p = await dir.queryPermission({ mode: 'read' });
+    if (p !== 'granted') p = await dir.requestPermission({ mode: 'read' });
+    if (p !== 'granted') { toast('Izin membaca folder tidak diberikan'); return; }
+    toast(`Memeriksa folder ${name}…`, null, null, 30000);
+    const items = await walkDir(dir, dir.name, []);
+    await importFiles(items, { folder: name });
+  } catch (e) { toast('Folder tidak bisa dibaca lagi. Pilih ulang foldernya.', 'Pilih folder', pickFolder, 6000); }
+}
 
 /* ===================== pembaca ===================== */
 const docCache = new Map();
@@ -272,7 +343,7 @@ function setLangButtons() { $$('.seg [data-lang]').forEach(b => b.classList.togg
 $$('.seg [data-lang]').forEach(b => b.addEventListener('click', () => {
   if (lang() === b.dataset.lang) return;
   Settings.set('lang', b.dataset.lang); setLangButtons();
-  rv && rv.refreshText(); wv && wv.refreshText();
+  rv && rv.refreshText(); wv && wv.refreshText(); applyFrameLang();
 }));
 function statusSet(elId, text, state) {
   const s = $(elId);
@@ -281,7 +352,7 @@ function statusSet(elId, text, state) {
   s.dataset.state = state;
 }
 $('#rdStatus').onclick = () => { if ($('#rdStatus').dataset.state === 'warn') rv && rv.retry(); };
-$('#webStatus').onclick = () => { if ($('#webStatus').dataset.state === 'warn') wv && wv.retry(); };
+$('#webStatus').onclick = () => { if ($('#webStatus').dataset.state !== 'warn') return; if (asliActive() && fst) translateFrame(fst.gen); else wv && wv.retry(); };
 
 function makeView(area, extra) {
   return new ReaderView(area, Object.assign({
@@ -391,7 +462,7 @@ function openTextSettings(view) {
       <button data-k="paper" data-v="malam" class="${cs.paper === 'malam' ? 'on' : ''}" style="background:#121212;color:#eee" aria-label="Malam">A</button></div></div>
     <div class="set-row"><span class="lbl">Terjemahan<small>Ambil ulang terjemahan yang belum selesai</small></span><button class="btn" id="retryTr">Coba lagi</button></div>`);
   const r = sh.querySelector('#szRange');
-  r.oninput = () => { Settings.set('rsize', +r.value); sh.querySelector('#szLbl').textContent = r.value + 'px'; applyReaderVars(); view && view.relayout(); };
+  r.oninput = () => { Settings.set('rsize', +r.value); sh.querySelector('#szLbl').textContent = r.value + 'px'; applyReaderVars(); view && view.relayout(); frameZoom(); };
   sh.querySelectorAll('[data-k]').forEach(b => b.onclick = () => {
     const k = b.dataset.k, v = isNaN(+b.dataset.v) ? b.dataset.v : +b.dataset.v;
     Settings.set(k, v); sh.querySelectorAll(`[data-k="${k}"]`).forEach(x => x.classList.toggle('on', x === b));
@@ -432,7 +503,7 @@ function editMark(m, after) {
 const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 async function openDict(info) {
   const view = cur() === 'browser' ? wv : rv;
-  const sh = openSheet(`<div class="dict-head"><span class="w">${esc(info.word)}</span><span class="ph">mencari arti…</span></div><div class="dict-main" style="opacity:.6">Sebentar…</div>`, () => view && view.clearWord());
+  const sh = openSheet(`<div class="dict-head"><span class="w">${esc(info.word)}</span><span class="ph">mencari arti…</span></div><div class="dict-main" style="opacity:.6">Sebentar…</div>`, () => { view && view.clearWord(); clearFrameWord(); });
   try {
     let en = info.word, fromId = null;
     if (info.lang === 'id') {
@@ -489,6 +560,8 @@ const SITES = [
   { t: 'Smithsonian', u: 'https://www.smithsonianmag.com/', d: 'smithsonianmag.com' },
   { t: 'Project Gutenberg', u: 'https://www.gutenberg.org/ebooks/search/?sort_order=downloads', d: 'buku gratis' }
 ];
+const webMode = () => Settings.get('webMode') || 'asli';
+function setModeButtons() { const p = web.cur; const m = p && webMode() === 'asli' && !p.html && p.shell ? 'baca' : webMode(); $$('[data-wmode]').forEach(b => b.classList.toggle('on', b.dataset.wmode === m)); }
 function ensureWv() {
   if (wv) return;
   wv = makeView($('#webArea'), {
@@ -499,11 +572,13 @@ function ensureWv() {
     onProgress: () => {}
   });
 }
+function showPane(which) { $('#webArea').hidden = which !== 'baca'; $('#webFrameWrap').hidden = which !== 'asli'; }
 function webStart() {
-  ensureWv(); wv.doc = null; wv.blocks = []; wv.els = []; wv.gen++;
+  ensureWv(); stopFrame(); showPane('baca');
+  wv.doc = null; wv.blocks = []; wv.els = []; wv.gen++;
   statusSet('#webStatus', '', 'done');
   const hist = Settings.get('webHist') || [];
-  wv.inner.innerHTML = `<div class="web-start"><p style="margin:0;color:var(--ink2);font-size:14px;line-height:1.5">Ketik alamat situs berbahasa Inggris atau kata pencarian. Isi halaman akan langsung diterjemahkan ke bahasa Indonesia.</p>
+  wv.inner.innerHTML = `<div class="web-start"><p style="margin:0;color:var(--ink2);font-size:14px;line-height:1.5">Ketik alamat situs berbahasa Inggris atau kata pencarian. <b>Asli</b> menampilkan situs seperti aslinya, <b>Baca</b> hanya isi artikelnya. Keduanya langsung diterjemahkan.</p>
     ${hist.length ? `<h3>Terakhir dibuka</h3><div class="site-list">${hist.slice(0, 6).map(h => `<button class="site" data-url="${esc(h.u)}"><b>${esc(h.t || h.u)}</b><small>${esc(host(h.u))}</small></button>`).join('')}</div>` : ''}
     <h3>Coba situs ini</h3><div class="site-list">${SITES.map(s => `<button class="site" data-url="${esc(s.u)}"><b>${esc(s.t)}</b><small>${esc(s.d)}</small></button>`).join('')}</div></div>`;
   $('#webUrl').value = '';
@@ -520,10 +595,13 @@ function unwrapUrl(u) {
   try { const x = new URL(u, 'https://duckduckgo.com'); if (/duckduckgo\.com$/.test(x.hostname) && x.searchParams.get('uddg')) return x.searchParams.get('uddg'); } catch (e) {}
   return u;
 }
+async function timedFetch(url, opt = {}, ms = 25000) {
+  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), ms);
+  try { return await fetch(url, Object.assign({ signal: ctl.signal }, opt)); } finally { clearTimeout(t); }
+}
 async function fetchArticle(url) {
-  const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 25000);
   try {
-    const r = await fetch('https://r.jina.ai/' + url, { signal: ctl.signal });
+    const r = await timedFetch('https://r.jina.ai/' + url);
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const txt = await r.text();
     const title = (txt.match(/^Title:\s*(.*)$/m) || [])[1] || host(url);
@@ -534,71 +612,289 @@ async function fetchArticle(url) {
     if (blocks.filter(b => b.x).length < 1) throw new Error('kosong');
     return { title: title.trim(), url: src.trim(), blocks };
   } catch (e) {
-    const r = await fetch('https://api.allorigins.win/raw?url=' + encodeURIComponent(url), { signal: ctl.signal });
+    const r = await timedFetch('https://api.allorigins.win/raw?url=' + encodeURIComponent(url));
     if (!r.ok) throw new Error('Situs tidak bisa diambil');
     const a = Parsers.parseArticleHtml(await r.text(), url);
     if (!a.blocks.length) throw new Error('Halaman kosong');
     return { title: a.title || host(url), url, blocks: a.blocks };
-  } finally { clearTimeout(t); }
+  }
 }
+async function fetchHtml(url) {
+  try {
+    const r = await timedFetch('https://r.jina.ai/' + url, { headers: { 'X-Return-Format': 'html' } }, 30000);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const h = await r.text(); if (h.length < 200) throw new Error('kosong');
+    return h;
+  } catch (e) {
+    const r = await timedFetch('https://api.allorigins.win/raw?url=' + encodeURIComponent(url));
+    if (!r.ok) throw new Error('Situs tidak bisa diambil');
+    return await r.text();
+  }
+}
+// halaman yang isinya baru muncul lewat skrip / dilindungi pemeriksaan robot
+function isShell(html) {
+  if (/Just a moment\.\.\.|cf-browser-verification|challenge-platform|Enable JavaScript and cookies to continue/i.test(html)) return true;
+  const d = new DOMParser().parseFromString(html, 'text/html');
+  d.querySelectorAll('script,style,noscript,template').forEach(e => e.remove());
+  const txt = (d.body ? d.body.textContent : '').replace(/\s+/g, ' ').trim();
+  return txt.length < 250 && d.querySelectorAll('img').length < 3;
+}
+function buildSrcdoc(html, base) {
+  const d = new DOMParser().parseFromString(html, 'text/html');
+  d.querySelectorAll('script,iframe,object,embed,frame,frameset,base,meta[http-equiv],link[rel=preload],link[rel=modulepreload],link[rel=manifest],link[rel=prefetch],portal').forEach(e => e.remove());
+  d.querySelectorAll('*').forEach(el => {
+    for (const a of [...el.attributes]) {
+      if (/^on/i.test(a.name)) el.removeAttribute(a.name);
+      else if ((a.name === 'href' || a.name === 'src' || a.name === 'action') && /^\s*javascript:/i.test(a.value)) el.removeAttribute(a.name);
+    }
+  });
+  // gambar yang biasanya dimuat lewat skrip
+  d.querySelectorAll('img,source').forEach(im => {
+    const ds = im.getAttribute('data-src') || im.getAttribute('data-lazy-src') || im.getAttribute('data-original') || im.getAttribute('data-url');
+    if (ds && (!im.getAttribute('src') || /^data:|blank|placeholder|lazy/i.test(im.getAttribute('src')))) im.setAttribute('src', ds);
+    const dss = im.getAttribute('data-srcset') || im.getAttribute('data-lazy-srcset'); if (dss) im.setAttribute('srcset', dss);
+    im.removeAttribute('loading');
+  });
+  d.documentElement.classList.remove('client-js', 'js'); d.documentElement.classList.add('no-js', 'client-nojs');
+  const head = d.head || d.documentElement.insertBefore(d.createElement('head'), d.body);
+  const bs = d.createElement('base'); bs.href = base; head.prepend(bs);
+  const ref = d.createElement('meta'); ref.name = 'referrer'; ref.content = 'no-referrer'; head.prepend(ref);
+  const csp = d.createElement('meta'); csp.httpEquiv = 'Content-Security-Policy'; csp.content = "script-src 'none'; object-src 'none'"; head.prepend(csp);
+  const vp = d.querySelector('meta[name=viewport]'); if (!vp) { const m = d.createElement('meta'); m.name = 'viewport'; m.content = 'width=device-width, initial-scale=1'; head.appendChild(m); }
+  const st = d.createElement('style');
+  st.textContent = `html{-webkit-text-size-adjust:100%}body{overflow-x:hidden;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}img,video{max-width:100%;height:auto}::highlight(word){background-color:rgba(127,180,255,.5)}.jb-speak{outline:3px solid #F2B544!important;outline-offset:3px;background:rgba(242,181,68,.15)!important}`;
+  head.appendChild(st);
+  return '<!DOCTYPE html>' + d.documentElement.outerHTML;
+}
+
+/* ---- tampilan asli di dalam bingkai ---- */
+let frame = null, fst = null;
+function stopFrame() { frameSpeakStop(); if (fst) fst.gen++; }
+function showAsli(page) {
+  ensureWv(); wv.stopSpeak(); wv.gen++; showPane('asli');
+  const wrap = $('#webFrameWrap'); wrap.innerHTML = '';
+  frame = document.createElement('iframe');
+  frame.setAttribute('sandbox', 'allow-same-origin');
+  frame.setAttribute('referrerpolicy', 'no-referrer');
+  frame.title = page.title || 'Situs';
+  const g = fst ? fst.gen + 1 : 1;
+  fst = { gen: g, page, nodes: [], orig: new Map(), tr: new Map() };
+  frame.onload = () => setupFrame(g);
+  frame.srcdoc = buildSrcdoc(page.html, page.url);
+  wrap.appendChild(frame);
+  statusSet('#webStatus', 'Menyiapkan tampilan situs…', 'load');
+}
+function frameZoom() { try { const d = frame && frame.contentDocument; if (d) d.documentElement.style.zoom = (Settings.get('rsize') / 17).toFixed(2); } catch (e) {} }
+function setupFrame(g) {
+  if (!fst || fst.gen !== g) return;
+  const d = frame.contentDocument; if (!d || !d.body) return;
+  frameZoom();
+  const SKIPT = /^(SCRIPT|STYLE|NOSCRIPT|CODE|PRE|TEXTAREA|SVG|KBD|SAMP|TEMPLATE)$/;
+  const w = d.createTreeWalker(d.body, NodeFilter.SHOW_TEXT, { acceptNode: n => {
+    const t = n.nodeValue; if (!t || t.trim().length < 2 || !/[A-Za-z]{2}/.test(t)) return NodeFilter.FILTER_REJECT;
+    for (let p = n.parentNode; p && p !== d.body; p = p.parentNode) if (SKIPT.test(p.nodeName.toUpperCase())) return NodeFilter.FILTER_REJECT;
+    return NodeFilter.FILTER_ACCEPT;
+  } });
+  const byText = new Map();
+  let n; while ((n = w.nextNode()) && fst.nodes.length < 4000) {
+    const raw = n.nodeValue; const t = raw.replace(/\s+/g, ' ').trim();
+    fst.nodes.push(n); fst.orig.set(n, raw);
+    if (!byText.has(t)) byText.set(t, []); byText.get(t).push(n);
+  }
+  fst.byText = byText;
+  // tautan dan formulir tetap di dalam aplikasi
+  d.addEventListener('click', e => {
+    if (fst && fst.fired) { fst.fired = false; e.preventDefault(); return; }
+    const a = e.target.closest('a[href]'); if (!a) return;
+    e.preventDefault();
+    const href = a.href; if (/^https?:/i.test(href)) { if (href.split('#')[0] === fst.page.url.split('#')[0] && href.includes('#')) { const t = d.getElementById(decodeURIComponent(href.split('#')[1])); t && t.scrollIntoView(); return; } webLoad(href); }
+  }, true);
+  d.addEventListener('submit', e => {
+    e.preventDefault(); const f = e.target;
+    if ((f.method || 'get').toLowerCase() !== 'get') { toast('Formulir ini perlu dibuka di Tampilan Google (tombol di samping Aa)'); return; }
+    const u = new URL(f.action || fst.page.url); new FormData(f).forEach((v, k) => u.searchParams.set(k, v)); webLoad(u.href);
+  }, true);
+  // tekan lama untuk kamus
+  let lp = null, sx = 0, sy = 0;
+  d.addEventListener('contextmenu', e => e.preventDefault());
+  d.addEventListener('pointerdown', e => { fst.fired = false; sx = e.clientX; sy = e.clientY; clearTimeout(lp); lp = setTimeout(() => { fst.fired = true; frameWord(d, e.clientX, e.clientY); }, 480); });
+  d.addEventListener('pointermove', e => { if (Math.hypot(e.clientX - sx, e.clientY - sy) > 10) clearTimeout(lp); });
+  d.addEventListener('pointerup', () => clearTimeout(lp));
+  d.addEventListener('pointercancel', () => clearTimeout(lp));
+  translateFrame(g);
+}
+function applyFrameLang() {
+  if (!fst || !fst.nodes) return;
+  const id = lang() === 'id';
+  for (const n of fst.nodes) {
+    const raw = fst.orig.get(n); const t = raw.replace(/\s+/g, ' ').trim();
+    const tr = fst.tr.get(t);
+    n.nodeValue = id && tr ? raw.match(/^\s*/)[0] + tr + raw.match(/\s*$/)[0] : raw;
+  }
+}
+async function translateFrame(g) {
+  const texts = [...fst.byText.keys()];
+  if (!texts.length) { statusSet('#webStatus', 'Tidak ada teks untuk diterjemahkan', 'done'); return; }
+  let done = 0, fail = 0;
+  statusSet('#webStatus', 'Menerjemahkan situs… 0%', 'load');
+  try {
+    await Tr.many(texts, (k, res) => {
+      if (!fst || fst.gen !== g) return;
+      done++;
+      if (res == null) { fail++; return; }
+      const t = texts[k]; fst.tr.set(t, res);
+      if (lang() === 'id') for (const n of fst.byText.get(t)) { const raw = fst.orig.get(n); n.nodeValue = raw.match(/^\s*/)[0] + res + raw.match(/\s*$/)[0]; }
+      if (done % 10 === 0) statusSet('#webStatus', `Menerjemahkan situs… ${Math.round(done / texts.length * 100)}%`, 'load');
+    });
+  } catch (e) { fail++; }
+  if (!fst || fst.gen !== g) return;
+  if (fail) statusSet('#webStatus', 'Sebagian belum terjemah. Ketuk untuk coba lagi.', 'warn');
+  else statusSet('#webStatus', 'Situs sudah diterjemahkan', 'done');
+}
+function frameWord(d, x, y) {
+  let node, off;
+  if (d.caretRangeFromPoint) { const r = d.caretRangeFromPoint(x, y); if (r) { node = r.startContainer; off = r.startOffset; } }
+  else if (d.caretPositionFromPoint) { const p = d.caretPositionFromPoint(x, y); if (p) { node = p.offsetNode; off = p.offset; } }
+  if (!node || node.nodeType !== 3) return;
+  const s = node.nodeValue; const re = /[\p{L}\p{M}'’-]/u;
+  let a = off, b = off;
+  while (a > 0 && re.test(s[a - 1])) a--;
+  while (b < s.length && re.test(s[b])) b++;
+  const word = s.slice(a, b).replace(/^['’-]+|['’-]+$/g, '');
+  if (!word || word.length < 2) return;
+  try { navigator.vibrate && navigator.vibrate(12); } catch (e) {}
+  try { const W = frame.contentWindow; if (W.CSS && W.CSS.highlights) { const r = d.createRange(); r.setStart(node, a); r.setEnd(node, b); W.CSS.highlights.set('word', new W.Highlight(r)); } } catch (e) {}
+  const raw = fst.orig.get(node) || s;
+  const shown = lang() === 'id' && fst.tr.get(raw.replace(/\s+/g, ' ').trim()) ? 'id' : 'en';
+  const hostEl = node.parentElement && node.parentElement.closest('p,li,h1,h2,h3,h4,td,blockquote,div');
+  let ctx = raw;
+  if (hostEl) { ctx = [...fst.nodes].filter(n => hostEl.contains(n)).map(n => fst.orig.get(n)).join(' '); }
+  openDict({ word, lang: shown, block: { x: ctx.replace(/\s+/g, ' ').trim() } });
+}
+function clearFrameWord() { try { frame && frame.contentWindow.CSS.highlights.delete('word'); } catch (e) {} }
+
+/* baca keras untuk tampilan asli */
+let fsp = null;
+function frameSpeak() {
+  const d = frame && frame.contentDocument; if (!d || !('speechSynthesis' in window)) return;
+  const all = [...d.body.querySelectorAll('h1,h2,h3,h4,p,li,blockquote,figcaption')].filter(e => e.textContent.trim().length > 15 && e.offsetParent !== null);
+  const els = all.filter(e => !all.some(o => o !== e && e.contains(o)));
+  if (!els.length) return;
+  const top = d.documentElement.scrollTop || d.body.scrollTop;
+  let i = Math.max(0, els.findIndex(e => e.getBoundingClientRect().bottom > 0));
+  fsp = { on: true }; const me = fsp;
+  setWebSpeakBtn(true); speechSynthesis.cancel();
+  const next = () => {
+    if (!me.on) return;
+    els.forEach(e => e.classList.remove('jb-speak'));
+    if (i >= els.length) { frameSpeakStop(); return; }
+    const el = els[i]; el.classList.add('jb-speak'); el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    const u = new SpeechSynthesisUtterance(el.textContent.replace(/\s+/g, ' ').trim());
+    const id = lang() === 'id'; u.lang = id ? 'id-ID' : 'en-US'; u.rate = Settings.get('rate') || 1;
+    const v = speechSynthesis.getVoices().find(v => v.lang.replace('_', '-').startsWith(id ? 'id' : 'en')); if (v) u.voice = v;
+    u.onend = () => { i++; next(); }; u.onerror = e => { if (e.error !== 'interrupted' && e.error !== 'canceled') { i++; next(); } };
+    speechSynthesis.speak(u);
+  };
+  next();
+}
+function frameSpeakStop() {
+  if (fsp) fsp.on = false; fsp = null;
+  try { speechSynthesis.cancel(); } catch (e) {}
+  try { frame && frame.contentDocument.querySelectorAll('.jb-speak').forEach(e => e.classList.remove('jb-speak')); } catch (e) {}
+  setWebSpeakBtn(false);
+}
+function setWebSpeakBtn(on) { const b = $('#webSpeak'); b.innerHTML = (on ? SVG.stop : SVG.play) + `<span>${on ? 'Berhenti' : 'Baca keras'}</span>`; b.classList.toggle('on', on); }
+const asliActive = () => !$('#webFrameWrap').hidden && frame;
+
 async function webLoad(raw, push = true) {
   ensureWv();
   const url = normUrl(unwrapUrl(raw)); if (!url) return;
   if (cur() !== 'browser') { stack = ['home', 'browser']; render(cur()); }
   $('#webUrl').value = url.startsWith('https://html.duckduckgo.com') ? decodeURIComponent(url.split('q=')[1] || '') : url;
   $('#webUrl').blur();
-  wv.stopSpeak(); wv.gen++;
+  wv.stopSpeak(); frameSpeakStop(); wv.gen++; if (fst) fst.gen++;
   statusSet('#webStatus', 'Membuka ' + host(url) + '…', 'load');
-  wv.inner.innerHTML = '';
+  const page = { url, title: host(url) };
   try {
-    const art = await fetchArticle(url);
-    const page = { url: art.url || url, title: art.title, blocks: art.blocks.slice(0, 1200) };
+    if (webMode() === 'asli') {
+      try {
+        const html = await fetchHtml(url);
+        if (isShell(html)) { page.shell = true; }
+        else { page.html = html; const t = new DOMParser().parseFromString(html, 'text/html').title; if (t) page.title = t.trim(); }
+      } catch (e) { page.shell = true; }
+    }
+    if (!page.html) { const art = await fetchArticle(url); Object.assign(page, { url: art.url || url, title: art.title, blocks: art.blocks.slice(0, 1200) }); }
     if (push) { web.hist = web.hist.slice(0, web.idx + 1); web.hist.push(page); web.idx = web.hist.length - 1; }
     else web.hist[web.idx] = page;
     showWebPage(page);
+    if (page.shell && webMode() === 'asli') toast('Isi situs ini dimuat lewat skrip, jadi ditampilkan di Mode Baca. Untuk tampilan aslinya, ketuk ikon ↗ di samping Aa.', null, null, 6500);
     if (!url.startsWith('https://html.duckduckgo.com')) {
       const h = (Settings.get('webHist') || []).filter(x => x.u !== page.url); h.unshift({ u: page.url, t: page.title, at: Date.now() }); Settings.set('webHist', h.slice(0, 30));
     }
   } catch (e) {
+    showPane('baca');
     statusSet('#webStatus', 'Halaman tidak bisa dibuka', 'warn');
-    wv.inner.innerHTML = `<div class="web-start"><div class="empty">${SVG.globe}<span>Situs ini tidak bisa dibuka di Mode Baca (${esc(e.message)}).<br>Kamu masih bisa membuka tampilan situs aslinya yang sudah diterjemahkan Google.</span>
-      <button class="btn primary" id="openGt">Buka tampilan situs</button><button class="btn" id="retryWeb">Coba lagi</button></div></div>`;
+    wv.inner.innerHTML = `<div class="web-start"><div class="empty">${SVG.globe}<span>Situs ini tidak bisa dibuka di dalam aplikasi (${esc(e.message)}).<br>Kamu masih bisa membuka tampilan aslinya yang diterjemahkan Google di tab baru.</span>
+      <button class="btn primary" id="openGt">Buka di Google Terjemahan</button><button class="btn" id="retryWeb">Coba lagi</button></div></div>`;
     $('#openGt').onclick = () => openSiteView(url);
     $('#retryWeb').onclick = () => webLoad(url, push);
   }
   updWebBtns();
 }
-function showWebPage(page) {
-  web.cur = page;
+async function showWebPage(page) {
+  web.cur = page; setModeButtons();
+  if (!page.url.startsWith('https://html.duckduckgo.com')) $('#webUrl').value = page.url;
+  if (webMode() === 'asli' && page.html) { showAsli(page); updWebBtns(); return; }
+  stopFrame(); showPane('baca');
+  if (!page.blocks) {
+    statusSet('#webStatus', 'Menyiapkan Mode Baca…', 'load');
+    try { const art = await fetchArticle(page.url); page.blocks = art.blocks.slice(0, 1200); if (art.title) page.title = art.title; }
+    catch (e) { if (page.html) page.blocks = Parsers.parseArticleHtml(page.html, page.url).blocks; else { statusSet('#webStatus', 'Mode Baca tidak tersedia untuk halaman ini', 'warn'); return; } }
+    if (web.cur !== page) return;
+  }
   const doc = Parsers.wrap([{ title: page.title, blocks: page.blocks }], { title: page.title, type: 'web' });
-  $('#webUrl').value = page.url.startsWith('https://html.duckduckgo.com') ? $('#webUrl').value : page.url;
-  wv.open(doc, 0, 0).then(() => {
-    const h = document.createElement('div'); h.className = 'art-head'; h.textContent = host(page.url);
-    const t = document.createElement('div'); t.className = 'sec-title'; t.textContent = page.title;
-    wv.inner.prepend(h, t);
-    Tr.one(page.title).then(x => { if (web.cur === page && lang() === 'id' && x) t.textContent = x; }).catch(() => {});
-  });
+  await wv.open(doc, 0, 0);
+  const h = document.createElement('div'); h.className = 'art-head'; h.textContent = host(page.url);
+  const t = document.createElement('div'); t.className = 'sec-title'; t.textContent = page.title;
+  wv.inner.prepend(h, t);
+  Tr.one(page.title).then(x => { if (web.cur === page && lang() === 'id' && x) t.textContent = x; }).catch(() => {});
+  updWebBtns();
 }
-function webGo(i) { if (i < 0 || i >= web.hist.length) return; web.idx = i; showWebPage(web.hist[i]); updWebBtns(); }
-function updWebBtns() { $('#webBack').disabled = web.idx <= 0; $('#webFwd').disabled = web.idx >= web.hist.length - 1; $('#webSave').disabled = !web.cur || !wv || !wv.doc; $('#webSpeak').disabled = !wv || !wv.doc; }
+function webGo(i) { if (i < 0 || i >= web.hist.length) return; web.idx = i; wv.stopSpeak(); frameSpeakStop(); showWebPage(web.hist[i]); updWebBtns(); }
+function updWebBtns() { $('#webBack').disabled = web.idx <= 0; $('#webFwd').disabled = web.idx >= web.hist.length - 1; $('#webSave').disabled = !web.cur; $('#webSpeak').disabled = !web.cur; }
 function openSiteView(url) { window.open('https://translate.google.com/translate?sl=auto&tl=id&hl=id&u=' + encodeURIComponent(url), '_blank', 'noopener'); }
-onShow.browser = () => { ensureWv(); setLangButtons(); applyReaderVars(); if (!web.cur && !(wv.doc)) webStart(); };
-onHide.browser = () => { wv && wv.stopSpeak(); };
+onShow.browser = () => { ensureWv(); setLangButtons(); setModeButtons(); applyReaderVars(); if (!web.cur && !(wv.doc)) webStart(); };
+onHide.browser = () => { wv && wv.stopSpeak(); frameSpeakStop(); };
+$$('[data-wmode]').forEach(b => b.addEventListener('click', () => {
+  const p0 = web.cur;
+  if (b.dataset.wmode === 'asli' && p0 && p0.shell && !p0.html) { toast('Isi situs ini dimuat lewat skrip, jadi tidak bisa tampil seperti aslinya di aplikasi. Ketuk ikon ↗ untuk membukanya di Google Terjemahan.', null, null, 6000); if (webMode() !== 'asli') { Settings.set('webMode', 'asli'); setModeButtons(); } return; }
+  if (webMode() === b.dataset.wmode) return;
+  Settings.set('webMode', b.dataset.wmode); setModeButtons();
+  const p = web.cur; if (!p) return;
+  if (b.dataset.wmode === 'asli' && !p.html) { webLoad(p.url, false); return; }
+  wv.stopSpeak(); frameSpeakStop(); showWebPage(p);
+}));
 $('#webForm').onsubmit = e => { e.preventDefault(); const v = $('#webUrl').value; if (v.trim()) webLoad(v); };
 $('#webArea').addEventListener('click', e => { const s = e.target.closest('.site[data-url]'); if (s) webLoad(s.dataset.url); });
 $('#webHome').onclick = () => { stack = ['home']; render('browser'); };
 $('#webReload').onclick = () => { if (web.cur) webLoad(web.cur.url, false); };
 $('#webBack').onclick = () => webGo(web.idx - 1);
 $('#webFwd').onclick = () => webGo(web.idx + 1);
-$('#webSpeak').onclick = () => { if (!wv.doc) return; wv.speaking ? wv.stopSpeak() : wv.speak(); };
+$('#webSpeak').onclick = () => {
+  if (asliActive()) { fsp ? frameSpeakStop() : frameSpeak(); return; }
+  if (!wv.doc) return; wv.speaking ? wv.stopSpeak() : wv.speak();
+};
 $('#webSiteView').onclick = () => { const u = web.cur ? web.cur.url : normUrl($('#webUrl').value || ''); if (!u) { toast('Ketik alamat situs dulu'); return; } openSiteView(u); };
 $('#webSave').onclick = async () => {
   const p = web.cur; if (!p) return;
   if (books.find(b => b.url === p.url)) { toast('Halaman ini sudah ada di rak'); return; }
+  if (!p.blocks && p.html) p.blocks = Parsers.parseArticleHtml(p.html, p.url).blocks;
+  if (!p.blocks || !p.blocks.length) { toast('Halaman ini tidak punya isi untuk disimpan'); return; }
   const id = 'w' + Date.now().toString(36);
-  const title = (lang() === 'id' && wv.inner.querySelector('.sec-title')) ? wv.inner.querySelector('.sec-title').textContent : p.title;
+  let title = p.title;
+  if (lang() === 'id') { try { title = (await Tr.one(p.title)) || p.title; } catch (e) {} }
   await DB.put('files', { blocks: p.blocks }, id);
-  await DB.put('books', { id, title, type: 'web', url: p.url, added: Date.now(), opened: 0, sec: 0, blk: 0, pct: 0, posLabel: host(p.url) });
+  await DB.put('books', { id, title, type: 'web', url: p.url, folder: 'Situs web', added: Date.now(), opened: 0, sec: 0, blk: 0, pct: 0, posLabel: host(p.url) });
   await loadBooks(); Themes.tone('tap');
   toast('Disimpan ke rak', 'Buka', () => openBook(id));
 };
@@ -731,7 +1027,6 @@ function renderSettings() {
       <div class="set-row"><span class="lbl">Tema<small>${esc(t.name)} · ${esc(t.trait)}</small></span><button class="btn" id="goThemes">Ganti</button></div>
       <div class="set-row"><span class="lbl">Mode warna</span><div class="opts">${o('mode', 'auto', 'Otomatis')}${o('mode', 'light', 'Terang')}${o('mode', 'dark', 'Gelap')}</div></div>
       <div class="set-row"><span class="lbl">Kurangi gerakan<small>Matikan animasi latar dan efek</small></span>${sw('calm')}</div>
-      <div class="set-row"><label for="nameIn">Nama panggilan</label><input id="nameIn" class="input" style="width:150px" value="${esc(s.name || '')}" maxlength="20" placeholder="Nama"></div>
     </div>
     <div class="set-h">Membaca</div><div class="set-group">
       <div class="set-row"><span class="lbl">Bahasa tampilan<small>Teks Inggris langsung diganti terjemahannya</small></span><div class="opts">${o('lang', 'id', 'Indonesia')}${o('lang', 'en', 'Asli')}</div></div>
