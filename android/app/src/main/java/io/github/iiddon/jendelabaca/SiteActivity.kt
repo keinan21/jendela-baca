@@ -190,6 +190,11 @@ class SiteActivity : Activity() {
         web.evaluateJavascript("window.__jbLang=" + JSONObject.quote(lang) + ";window.__jbtSetLang&&window.__jbtSetLang(" + JSONObject.quote(lang) + ")", null)
     }
 
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        ocr.touch(ev)
+        return super.dispatchTouchEvent(ev)
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         when {

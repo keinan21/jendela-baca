@@ -123,6 +123,11 @@ class MainActivity : Activity() {
         web.loadDataWithBaseURL("https://$HOST/jendela-baca/offline", html, "text/html", "utf-8", null)
     }
 
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        ocr.touch(ev)
+        return super.dispatchTouchEvent(ev)
+    }
+
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (ocr.showing) { ocr.clear(); return }

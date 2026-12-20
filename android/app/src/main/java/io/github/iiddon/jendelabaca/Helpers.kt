@@ -75,7 +75,20 @@ class ScreenTranslator(private val act: Activity, private val overlay: FrameLayo
     private var pending: (() -> Unit)? = null
     private var quiet = false
 
-    fun clear() { gen++; main.post { boxes = 0; main.removeCallbacks(hideBanner); banner = null; overlay.removeAllViews(); overlay.visibility = View.GONE } }
+    /** Selama jari menyentuh gambar, terjemahan disembunyikan agar teks aslinya terlihat; dilepas = muncul lagi. */
+    fun touch(ev: android.view.MotionEvent) {
+        if (boxes == 0) return
+        when (ev.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                val loc = IntArray(2); overlay.getLocationOnScreen(loc)
+                val x = ev.rawX - loc[0]; val y = ev.rawY - loc[1]
+                if (x >= 0 && y >= 0 && x <= overlay.width && y <= overlay.height) overlay.animate().alpha(0f).setDuration(90).start()
+            }
+            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> overlay.animate().alpha(1f).setDuration(140).start()
+        }
+    }
+
+    fun clear() { gen++; main.post { overlay.animate().cancel(); overlay.alpha = 1f; boxes = 0; main.removeCallbacks(hideBanner); banner = null; overlay.removeAllViews(); overlay.visibility = View.GONE } }
 
     /** Pesan kecil di atas layar (lebih andal daripada Toast di beberapa HP). */
     private fun status(msg: String, autoHideMs: Long = 0) = main.post {
@@ -232,7 +245,8 @@ class ScreenTranslator(private val act: Activity, private val overlay: FrameLayo
                     val lp = FrameLayout.LayoutParams(box.width(), maxOf(box.height(), act.dp(20f).toInt()))
                     lp.leftMargin = box.left; lp.topMargin = box.top
                     if (H > 0 && lp.topMargin + lp.height > H) lp.topMargin = maxOf(0, H - lp.height)
-                    tv.setOnClickListener { clear() }
+                    // kotak tidak menangkap sentuhan: geser/ketuk tetap sampai ke halaman di bawahnya
+                    tv.isClickable = false; tv.isFocusable = false
                     overlay.addView(tv, lp); shown++
                 }
                 boxes = shown
