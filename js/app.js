@@ -1,5 +1,5 @@
 /* Jendela Baca — aplikasi utama */
-const VERSION = 5, VERSION_DATE = '21 Des 2026';
+const VERSION = 6, VERSION_DATE = '21 Des 2026';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -326,13 +326,15 @@ let rv = null, book = null, bookMarks = [], saveT = null;
 const lang = () => Settings.get('lang');
 const isPaged = () => innerWidth >= 1000;
 
+let lastOcrKey = '';
+const pdfPer = () => Settings.get('pdfMode') === 'page' ? 1 : 10;
 async function getDoc(b) {
-  if (docCache.has(b.id)) return docCache.get(b.id);
+  if (docCache.has(b.id) && !(docCache.get(b.id).isPdf && docCache.get(b.id).per !== pdfPer())) return docCache.get(b.id);
   const f = await DB.get('files', b.id);
   if (!f) throw new Error('File tidak ditemukan');
   let doc;
   if (b.type === 'web') { doc = Parsers.wrap(Parsers.splitByHeading(f.blocks, 'Bagian'), { title: b.title, type: 'web' }); }
-  else { const buf = await f.arrayBuffer(); doc = await Parsers.parseBuf(buf, b.type, b.title); }
+  else { const buf = await f.arrayBuffer(); doc = await Parsers.parseBuf(buf, b.type, b.title, { per: pdfPer() }); }
   docCache.set(b.id, doc); return doc;
 }
 function applyReaderVars() {
@@ -391,10 +393,15 @@ async function openBook(id) {
   applyReaderVars(); setLangButtons(); rv.setMarkMode(false); $('#rdMark').classList.remove('on');
   try {
     const doc = await getDoc(b);
-    if (doc.isPdf && b.pdfv !== 2) { b.sec = Math.floor((b.sec || 0) / (doc.per || 10)); b.blk = 0; b.pdfv = 2; }
+    // PDF: posisi disimpan sebagai nomor halaman, jadi tetap benar di mode per halaman maupun gulir terus
+    if (doc.isPdf) {
+      if (!b.page) b.page = b.pdfv === 2 ? (b.sec || 0) * 10 + 1 : (b.sec || 0) + 1;
+      b.page = Math.min(Math.max(1, b.page), doc.pages); b.sec = Math.floor((b.page - 1) / doc.per); b.blk = 0;
+    }
     bookMarks = (await DB.all('hl')).filter(h => h.bookId === b.id);
     b.opened = Date.now(); b.nSec = doc.sections.length; DB.put('books', b);
     await rv.open(doc, b.sec || 0, b.blk || 0);
+    if (doc.isPdf && doc.per > 1) { const el = rv.pageEl(b.page); if (el) rv.area.scrollTop = el.offsetTop - 6; }
     renderSide();
   } catch (e) {
     console.error(e);
@@ -408,7 +415,7 @@ function readerProgress(sec, blk, frac) {
   let pct = Math.min(1, (sec + frac) / n);
   let pg = null;
   if (rv.doc.isPdf) { pg = isPaged() ? ((rv.blocks[blk] && rv.blocks[blk].pg) || rv.doc.sections[sec].from) : rv.curPage(); pct = frac >= 1 && sec === n - 1 ? 1 : (pg - 1) / rv.doc.pages; }
-  book.sec = sec; book.blk = blk; book.pct = Math.max(pct, frac >= 1 && sec === n - 1 ? 1 : pct); book.pdfv = 2;
+  book.sec = sec; book.blk = blk; book.pct = Math.max(pct, frac >= 1 && sec === n - 1 ? 1 : pct); if (pg) book.page = pg;
   const t = rv.doc.sections[sec].title || '';
   book.posLabel = (rv.doc.isPdf ? `Hal. ${pg} dari ${rv.doc.pages}` : `${t.slice(0, 40)}${n > 1 ? ` · ${sec + 1}/${n}` : ''}`);
   $('#rdSub').textContent = book.posLabel;
@@ -416,12 +423,15 @@ function readerProgress(sec, blk, frac) {
   $('#rdBar').style.width = book.pct * 100 + '%';
   $('#rdLeft').textContent = rv.doc.isPdf ? `hal. ${pg}/${rv.doc.pages}` : `bagian ${sec + 1}/${n}`;
   $('#rdOcr').hidden = !(window.JBNative && rv.blocks.some(x => x.t === 'pdfimg' || x.t === 'img'));
+  if ($('#rdOcr').hidden && ocrAuto) setOcrAuto(false);
+  const key = sec + ':' + (pg || blk);
+  if (key !== lastOcrKey) { lastOcrKey = key; ocrPageChanged(); }
   $('#rdPrev').disabled = sec === 0 && blk === 0 && !(isPaged() && rv.inner.scrollLeft > 8);
   clearTimeout(saveT); saveT = setTimeout(() => DB.put('books', book), 400);
   $$('#rdSide [data-sec]').forEach(x => x.classList.toggle('on', +x.dataset.sec === sec));
   const sp = $('#rdSide .sidepct'); if (sp) sp.textContent = bookPct(book) + '% dibaca';
 }
-onHide.reader = () => { if (rv) { rv.stopSpeak(); rv.clearWord(); } if (book) DB.put('books', book).then(loadBooks); };
+onHide.reader = () => { if (window.JBNative) { clearTimeout(ocrT); JBNative.clearOverlay(); } if (rv) { rv.stopSpeak(); rv.clearWord(); } if (book) DB.put('books', book).then(loadBooks); };
 $('#rdPrev').onclick = () => rv && rv.prev();
 $('#rdNext').onclick = () => rv && rv.next();
 $('#rdSpeak').onclick = () => { if (!rv) return; rv.speaking ? rv.stopSpeak() : rv.speak(); };
@@ -467,12 +477,14 @@ function openTextSettings(view) {
       <button data-k="paper" data-v="putih" class="${cs.paper === 'putih' ? 'on' : ''}" style="background:#fff;color:#111" aria-label="Putih">A</button>
       <button data-k="paper" data-v="sepia" class="${cs.paper === 'sepia' ? 'on' : ''}" style="background:#F4ECD8;color:#3B2F20" aria-label="Sepia">A</button>
       <button data-k="paper" data-v="malam" class="${cs.paper === 'malam' ? 'on' : ''}" style="background:#121212;color:#eee" aria-label="Malam">A</button></div></div>
+    ${view === rv && rv && rv.doc && rv.doc.isPdf ? `<div class="set-row"><span class="lbl">Halaman PDF</span><div class="opts">${o('pdfMode', 'page', 'Per halaman')}${o('pdfMode', 'scroll', 'Gulir terus')}</div></div>` : ''}
     <div class="set-row"><span class="lbl">Terjemahan<small>Ambil ulang terjemahan yang belum selesai</small></span><button class="btn" id="retryTr">Coba lagi</button></div>`);
   const r = sh.querySelector('#szRange');
   r.oninput = () => { Settings.set('rsize', +r.value); sh.querySelector('#szLbl').textContent = r.value + 'px'; applyReaderVars(); view && view.relayout(); frameZoom(); };
   sh.querySelectorAll('[data-k]').forEach(b => b.onclick = () => {
     const k = b.dataset.k, v = isNaN(+b.dataset.v) ? b.dataset.v : +b.dataset.v;
     Settings.set(k, v); sh.querySelectorAll(`[data-k="${k}"]`).forEach(x => x.classList.toggle('on', x === b));
+    if (k === 'pdfMode') { closeSheet(); if (book) { DB.put('books', book).then(() => openBook(book.id)); } return; }
     applyReaderVars(); view && view.relayout();
   });
   sh.querySelector('#retryTr').onclick = () => { closeSheet(); view && view.retry(); };
@@ -1187,19 +1199,42 @@ async function takeNativeWords() {
   } catch (e) {}
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) takeNativeWords(); });
-let ocrShown = false;
+// Terjemahan gambar otomatis: tombol menyalakan/mematikan; setiap ganti halaman, terjemahan lama hilang
+// dan halaman yang baru tampil diterjemahkan sendiri.
+let ocrAuto = false, ocrT = null;
+function ocrRects() {
+  const ar = $('#rdArea').getBoundingClientRect();
+  return $$('#rdArea .pdfpage, #rdArea .blk.img img').map(e => e.getBoundingClientRect())
+    .filter(r => r.width > 40 && r.height > 40 && r.bottom > ar.top + 40 && r.top < ar.bottom - 40)
+    .map(r => [Math.max(r.left, ar.left), Math.max(r.top, ar.top), Math.min(r.right, ar.right), Math.min(r.bottom, ar.bottom)]);
+}
+function ocrRun() {
+  if (!window.JBNative || cur() !== 'reader' || anyOverlay()) return;
+  const rects = ocrRects();
+  if (!rects.length) return;
+  // tunggu gambar halaman selesai digambar
+  if ($$('#rdArea .pdfpage').some(p => { const r = p.getBoundingClientRect(); const ar = $('#rdArea').getBoundingClientRect(); return r.bottom > ar.top && r.top < ar.bottom && !p.querySelector('canvas'); })) { clearTimeout(ocrT); ocrT = setTimeout(ocrRun, 400); return; }
+  if (JBNative.translateRegions) JBNative.translateRegions(JSON.stringify({ dpr: devicePixelRatio, rects, force: true, quiet: ocrAuto }));
+  else JBNative.translateScreen(lang());
+}
+function setOcrAuto(on) {
+  ocrAuto = on; $('#rdOcr').classList.toggle('on', on);
+  $('#rdOcr').setAttribute('aria-pressed', on);
+  if (window.JBNative) JBNative.clearOverlay();
+  if (on) ocrRun();
+}
 $('#rdOcr').onclick = () => {
   if (!window.JBNative) return;
-  ocrShown = true;
-  // hanya area gambar di dalam buku yang terlihat, bukan tombol & bilah aplikasi
-  const ar = $('#rdArea').getBoundingClientRect();
-  const rects = $$('#rdArea .pdfpage, #rdArea .blk.img img').map(e => e.getBoundingClientRect())
-    .filter(r => r.width > 40 && r.height > 40 && r.bottom > ar.top && r.top < ar.bottom)
-    .map(r => [Math.max(r.left, ar.left), Math.max(r.top, ar.top), Math.min(r.right, ar.right), Math.min(r.bottom, ar.bottom)]);
-  if (JBNative.translateRegions) JBNative.translateRegions(JSON.stringify({ dpr: devicePixelRatio, rects }));
-  else JBNative.translateScreen(lang());
+  setOcrAuto(!ocrAuto);
+  toast(ocrAuto ? 'Terjemahan gambar otomatis aktif' : 'Terjemahan gambar dimatikan', null, null, 1800);
 };
-$('#rdArea').addEventListener('scroll', () => { if (ocrShown && window.JBNative) { ocrShown = false; JBNative.clearOverlay(); } }, { passive: true });
+function ocrPageChanged() {
+  if (!window.JBNative) return;
+  JBNative.clearOverlay();
+  clearTimeout(ocrT);
+  if (ocrAuto) ocrT = setTimeout(ocrRun, 650);
+}
+$('#rdArea').addEventListener('scroll', ocrPageChanged, { passive: true });
 
 /* ===================== mulai ===================== */
 (async function init() {

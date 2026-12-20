@@ -378,3 +378,6 @@ body[data-theme="galaksi"] .brand,body[data-theme="antariksa"] .brand{font-size:
 .rd-inner.slide-r{animation:slideR .22s ease-out}
 .ocr-btn{width:56px;height:56px;padding:0;border-radius:50%;justify-content:center}
 .ocr-btn svg{width:26px;height:26px}
+
+.ocr-btn.on{box-shadow:0 0 0 4px color-mix(in srgb,var(--accent) 35%,transparent),0 6px 18px rgba(0,0,0,.35)}
+.ocr-btn:not(.on){background:var(--card-solid);color:var(--accent);border:2px solid var(--accent)}

@@ -208,7 +208,7 @@ const Parsers = (() => {
   }
 
   /* ---------- PDF ---------- */
-  async function parsePdf(buf, name) {
+  async function parsePdf(buf, name, per = 10) {
     await loadScript('vendor/pdf.min.js');
     const lib = window.pdfjsLib;
     lib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
@@ -217,7 +217,7 @@ const Parsers = (() => {
     try { const m = await pdf.getMetadata(); const t = norm(m.info && m.info.Title); if (t && t.length > 2 && !/^(untitled|anonymous|\(anonymous\))|microsoft word|^document\d*$/i.test(t)) title = t; } catch (e) {}
     let cover = null;
     try { const c = await renderPage(pdf, 1, 180); cover = await thumb(c); } catch (e) {}
-    const PER = 10, N = pdf.numPages;
+    const PER = per, N = pdf.numPages;
     const sections = [];
     for (let a = 1; a <= N; a += PER) { const b = Math.min(N, a + PER - 1); sections.push({ title: a === b ? `Hal. ${a}` : `Hal. ${a}–${b}`, from: a, to: b, blocks: null }); }
     return {
@@ -231,7 +231,7 @@ const Parsers = (() => {
           const tc = await page.getTextContent();
           const bl = pdfBlocks(tc.items);
           const chars = bl.reduce((a, b) => a + b.x.length, 0);
-          if (p > sec.from || i > 0) out.push({ t: 'pgmark', x: '', pg: p });
+          if (PER > 1 && (p > sec.from || i > 0)) out.push({ t: 'pgmark', x: '', pg: p });
           // halaman berupa gambar (sampul, ilustrasi, hasil scan): tampilkan gambarnya utuh
           if (chars < 160) { const v = page.getViewport({ scale: 1 }); out.push({ t: 'pdfimg', page: p, x: '', pg: p, ar: v.width / v.height }); bl.forEach(b => { b.pg = p; }); }
           else bl.forEach(b => { b.pg = p; out.push(b); });
@@ -327,7 +327,7 @@ const Parsers = (() => {
     return { title, blocks: blocks.filter(b => b.t !== 'img' || b.src) };
   }
 
-  async function parseFile(file) {
+  async function parseFile(file, opts = {}) {
     const name = file.name.replace(/\.[^.]+$/, '');
     const ext = (file.name.split('.').pop() || '').toLowerCase();
     let type = ext;
@@ -336,11 +336,11 @@ const Parsers = (() => {
     if (['htm', 'xhtml'].includes(type)) type = 'html';
     if (['text', 'md', 'markdown'].includes(type)) type = 'txt';
     const buf = await file.arrayBuffer();
-    return parseBuf(buf, type, name);
+    return parseBuf(buf, type, name, opts);
   }
-  async function parseBuf(buf, type, name) {
+  async function parseBuf(buf, type, name, opts = {}) {
     let doc;
-    if (type === 'pdf') doc = await parsePdf(buf, name);
+    if (type === 'pdf') doc = await parsePdf(buf, name, opts.per || 10);
     else if (type === 'epub') doc = await parseEpub(buf, name);
     else if (type === 'docx') doc = await parseDocx(buf, name);
     else if (type === 'html') doc = parseHtml(new TextDecoder().decode(buf), name);

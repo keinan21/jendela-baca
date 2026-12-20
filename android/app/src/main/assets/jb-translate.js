@@ -93,8 +93,26 @@
     if (host) { var parts = [], w2 = document.createTreeWalker(host, NodeFilter.SHOW_TEXT), k; while ((k = w2.nextNode()) && parts.length < 60) parts.push(orig.get(k) || k.nodeValue); ctx = parts.join(' '); }
     B.lookup(w, norm(ctx).slice(0, 1500), shown, document.title || location.hostname);
   }
+  // pantau pergantian halaman/gambar (untuk terjemahan gambar otomatis)
+  var lastSig = '', sigT = null;
+  function sig() {
+    var H = innerHeight, W = innerWidth, out = [];
+    document.querySelectorAll('img,canvas').forEach(function (e) {
+      var r = e.getBoundingClientRect();
+      if (r.width > 100 && r.height > 100 && r.bottom > 0 && r.top < H && r.right > 0 && r.left < W)
+        out.push((e.currentSrc || e.src || 'c') + '@' + Math.round(r.left / 24) + ',' + Math.round(r.top / 24) + ':' + (e.complete === false ? 0 : 1));
+    });
+    return out.join('|');
+  }
+  function check() { clearTimeout(sigT); sigT = setTimeout(function () { var s = sig(); if (s !== lastSig) { lastSig = s; try { B.pageChanged && B.pageChanged(); } catch (e) {} } }, 200); }
+  addEventListener('scroll', check, { passive: true, capture: true });
+  addEventListener('load', check, true);
+  addEventListener('resize', check);
+  addEventListener('transitionend', check, true);
   function init() {
     if (!document.body) { setTimeout(init, 50); return; }
+    new MutationObserver(function (ms) { for (var i = 0; i < ms.length; i++) { var t = ms[i].target; if (ms[i].type === 'childList' || t.nodeName === 'IMG' || t.nodeName === 'CANVAS' || ms[i].attributeName === 'style' || ms[i].attributeName === 'class') { check(); break; } } })
+      .observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['src', 'srcset', 'style', 'class'] });
     scan(document.body);
     mo.observe(document.body, { childList: true, subtree: true, characterData: true });
   }

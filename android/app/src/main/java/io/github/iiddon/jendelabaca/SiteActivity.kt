@@ -32,6 +32,27 @@ class SiteActivity : Activity() {
     private lateinit var speaker: Speaker
     private var lang = "id"
     private lateinit var script: String
+    private lateinit var ocrBtn: ImageView
+    private var auto = false
+    private val autoRun = Runnable { if (auto) translateImages(true) }
+
+    private fun paintOcrBtn() {
+        ocrBtn.background = GradientDrawable().apply { setColor(if (auto) ACCENT else CARD); cornerRadius = dp(12f); if (!auto) setStroke(dp(2f).toInt(), ACCENT) }
+        ocrBtn.setColorFilter(if (auto) Color.parseColor("#1A1530") else ACCENT)
+    }
+    private fun setAuto(on: Boolean) {
+        auto = on; paintOcrBtn()
+        getSharedPreferences("jb", MODE_PRIVATE).edit().putBoolean("ocrAuto", on).apply()
+        toast(if (on) "Terjemahan gambar otomatis aktif" else "Terjemahan gambar dimatikan")
+        main.removeCallbacks(autoRun); ocr.clear()
+        if (on) translateImages(true)
+    }
+    /** Halaman berganti (gulir, geser, gambar baru dimuat): hapus terjemahan lama, terjemahkan lagi bila otomatis. */
+    private fun pageChanged() {
+        if (ocr.showing) ocr.clear()
+        main.removeCallbacks(autoRun)
+        if (auto) main.postDelayed(autoRun, 700)
+    }
 
     private val BG = Color.parseColor("#141A33")
     private val CARD = Color.parseColor("#232A4A")
@@ -77,14 +98,15 @@ class SiteActivity : Activity() {
         add(url, 0, 1f)
         langBtn = chip(if (lang == "id") "ID" else "EN", true) { toggleLang() }
         add(langBtn)
-        val ocrBtn = ImageView(this).apply {
+        ocrBtn = ImageView(this).apply {
             setImageResource(R.drawable.ic_translate_image)
-            contentDescription = "Terjemahkan tulisan di gambar"
+            contentDescription = "Terjemahan gambar otomatis"
             scaleType = ImageView.ScaleType.CENTER
-            background = GradientDrawable().apply { setColor(ACCENT); cornerRadius = dp(12f) }
             isClickable = true; isFocusable = true
-            setOnClickListener { translateImages() }
+            setOnClickListener { setAuto(!auto) }
         }
+        auto = getSharedPreferences("jb", MODE_PRIVATE).getBoolean("ocrAuto", false)
+        paintOcrBtn()
         add(ocrBtn, dp(48f).toInt())
         val lpLast = bar.getChildAt(bar.childCount - 1).layoutParams as LinearLayout.LayoutParams; lpLast.marginEnd = 0
         root.addView(bar)
@@ -122,7 +144,7 @@ class SiteActivity : Activity() {
                 try { startActivity(Intent(Intent.ACTION_VIEW, req.url)) } catch (_: Exception) {}
                 return true
             }
-            override fun onPageStarted(view: WebView, u: String, favicon: android.graphics.Bitmap?) { url.setText(u); ocr.clear() }
+            override fun onPageStarted(view: WebView, u: String, favicon: android.graphics.Bitmap?) { url.setText(u); ocr.clear(); main.removeCallbacks(autoRun) }
             override fun onPageFinished(view: WebView, u: String) {
                 url.setText(u)
                 view.evaluateJavascript("window.__jbLang=" + JSONObject.quote(lang) + ";", null)
@@ -132,7 +154,7 @@ class SiteActivity : Activity() {
         web.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView, p: Int) { progress.progress = p; progress.visibility = if (p >= 100) View.INVISIBLE else View.VISIBLE }
         }
-        web.setOnScrollChangeListener { _, _, _, _, _ -> if (ocr.showing) ocr.clear() }
+        web.setOnScrollChangeListener { _, _, _, _, _ -> pageChanged() }
         go(intent.getStringExtra("url") ?: "https://en.wikipedia.org")
     }
 
@@ -147,8 +169,8 @@ class SiteActivity : Activity() {
     }
 
     // hanya gambar yang terlihat di layar (bukan menu/tulisan situs yang sudah diterjemahkan)
-    private fun translateImages() {
-        if (ocr.showing) { ocr.clear(); return }
+    private fun translateImages(force: Boolean = false) {
+        if (ocr.showing && !force) { ocr.clear(); return }
         val js = "(function(){var v=window.visualViewport||{offsetLeft:0,offsetTop:0,scale:1},H=innerHeight,W=innerWidth,o=[];" +
             "document.querySelectorAll('img,canvas,video').forEach(function(e){var r=e.getBoundingClientRect();" +
             "if(r.width>100&&r.height>100&&r.bottom>0&&r.top<H&&r.right>0&&r.left<W){var s=v.scale||1;" +
@@ -156,7 +178,9 @@ class SiteActivity : Activity() {
             "return JSON.stringify({dpr:devicePixelRatio,rects:o})})()"
         web.evaluateJavascript(js) { res ->
             val raw = try { org.json.JSONTokener(res).nextValue() as? String } catch (e: Exception) { null }
-            ocr.run(web, parseRegions(raw))
+            val r = parseRegions(raw)
+            if (force && r.isEmpty()) return@evaluateJavascript
+            ocr.run(web, r, force, force)
         }
     }
 
@@ -188,6 +212,7 @@ class SiteActivity : Activity() {
                 main.post { web.evaluateJavascript("window.__jbtDone&&window.__jbtDone(" + JSONObject.quote(id) + "," + arr + ")", null) }
             }
         }
+        @JavascriptInterface fun pageChanged() { main.post { this@SiteActivity.pageChanged() } }
         @JavascriptInterface fun lookup(word: String, ctx: String, shown: String, title: String) {
             main.post { WordBook.lookupAndShow(this@SiteActivity, word, ctx, shown, title, speaker) }
         }

@@ -62,7 +62,7 @@ const Settings = (() => {
   const DEF = {
     v: 1, theme: 'malam', mode: 'auto', rsize: 17, rfont: 'serif', rlh: 1.65, paper: 'theme',
     sound: true, calm: false, rate: 1, points: 0, lang: 'id', shelfSort: 'opened',
-    webHist: [], firstRun: true
+    webHist: [], firstRun: true, pdfMode: 'scroll'
   };
   let s;
   try { s = Object.assign({}, DEF, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { s = Object.assign({}, DEF); }

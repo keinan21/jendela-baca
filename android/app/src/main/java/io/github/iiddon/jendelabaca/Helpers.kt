@@ -71,7 +71,11 @@ class ScreenTranslator(private val act: Activity, private val overlay: FrameLayo
     private var banner: TextView? = null
     private val hideBanner = Runnable { banner?.let { overlay.removeView(it) }; banner = null; if (overlay.childCount == 0) overlay.visibility = View.GONE }
 
-    fun clear() { main.post { boxes = 0; main.removeCallbacks(hideBanner); banner = null; overlay.removeAllViews(); overlay.visibility = View.GONE } }
+    @Volatile private var gen = 0
+    private var pending: (() -> Unit)? = null
+    private var quiet = false
+
+    fun clear() { gen++; main.post { boxes = 0; main.removeCallbacks(hideBanner); banner = null; overlay.removeAllViews(); overlay.visibility = View.GONE } }
 
     /** Pesan kecil di atas layar (lebih andal daripada Toast di beberapa HP). */
     private fun status(msg: String, autoHideMs: Long = 0) = main.post {
@@ -106,23 +110,34 @@ class ScreenTranslator(private val act: Activity, private val overlay: FrameLayo
     private var regions: List<Rect> = emptyList()
 
     /** regions: area gambar (dalam piksel layar target) yang boleh diterjemahkan; kosong = seluruh layar. */
-    fun run(target: View, regs: List<Rect> = emptyList()) {
-        if (busy) { status("Masih membaca tulisan…", 1500); return }
-        if (showing) { clear(); return }
-        regions = regs
+    fun run(target: View, regs: List<Rect> = emptyList(), force: Boolean = false, quietMode: Boolean = false) {
+        if (busy) { if (force) pending = { run(target, regs, true, quietMode) } else status("Masih membaca tulisan…", 1500); return }
+        if (showing && !force) { clear(); return }
+        regions = regs; quiet = quietMode
         busy = true
-        overlay.removeAllViews(); overlay.visibility = View.GONE; banner = null
-        capture(target) { bmp ->
-            if (bmp == null) { busy = false; status("Layar tidak bisa dibaca", 3000); return@capture }
-            status("Membaca tulisan di gambar…")
+        gen++; boxes = 0
+        main.removeCallbacks(hideBanner); overlay.removeAllViews(); overlay.visibility = View.GONE; banner = null
+        val g = gen
+        // tunggu satu frame agar lapisan lama benar-benar hilang dari layar sebelum diambil gambarnya
+        main.postDelayed({ capture(target) { bmp ->
+            if (g != gen) { finish(); return@capture }
+            if (bmp == null) { finish(); if (!quiet) status("Layar tidak bisa dibaca", 3000); return@capture }
+            status(if (quiet) "Menerjemahkan gambar…" else "Membaca tulisan di gambar…")
             recognizer.process(InputImage.fromBitmap(bmp, 0))
                 .addOnSuccessListener { text ->
+                    if (g != gen) { finish(); return@addOnSuccessListener }
                     val bl = text.textBlocks.filter { b -> b.boundingBox != null && b.text.count { it.isLetter() } >= 2 }
                         .filter { b -> regions.isEmpty() || regions.any { it.contains(b.boundingBox!!.centerX(), b.boundingBox!!.centerY()) } }
-                    onText(bl)
+                    onText(bl, g)
                 }
-                .addOnFailureListener { busy = false; status("Gagal membaca tulisan: ${it.message}", 4000) }
-        }
+                .addOnFailureListener { finish(); if (!quiet) status("Gagal membaca tulisan: ${it.message}", 4000) }
+        } }, 60)
+    }
+
+    private fun finish() {
+        busy = false
+        val p = pending; pending = null
+        if (p != null) main.post(p)
     }
 
     /** Satu balon dialog = satu kelompok teks. */
@@ -180,16 +195,17 @@ class ScreenTranslator(private val act: Activity, private val overlay: FrameLayo
         return text to caps
     }
 
-    private fun onText(blocks: List<com.google.mlkit.vision.text.Text.TextBlock>) {
-        if (blocks.isEmpty()) { busy = false; status(if (regions.isEmpty()) "Tidak ada tulisan yang terbaca di layar" else "Tidak ada tulisan yang terbaca di gambar", 3000); return }
+    private fun onText(blocks: List<com.google.mlkit.vision.text.Text.TextBlock>, g: Int) {
+        if (blocks.isEmpty()) { finish(); if (quiet) { hideBanner.run(); return }; status(if (regions.isEmpty()) "Tidak ada tulisan yang terbaca di layar" else "Tidak ada tulisan yang terbaca di gambar", 3000); return }
         val bubbles = merge(blocks).filter { !isSfx(it.lines.joinToString(" ")) }
-        if (bubbles.isEmpty()) { busy = false; status("Hanya ada efek suara, tidak ada yang perlu diterjemahkan", 3000); return }
+        if (bubbles.isEmpty()) { finish(); if (quiet) { hideBanner.run(); return }; status("Hanya ada efek suara, tidak ada yang perlu diterjemahkan", 3000); return }
         val prep = bubbles.map { prepare(it.lines) }
         status("Menerjemahkan ${bubbles.size} teks…")
         Translator.pool.execute {
             val res = try { Translator.translate(prep.map { it.first }, "en", "id") } catch (e: Exception) { List(prep.size) { null } }
             main.post {
-                busy = false
+                if (g != gen) { finish(); return@post }
+                finish()
                 overlay.removeAllViews(); banner = null; main.removeCallbacks(hideBanner)
                 var shown = 0
                 val W = overlay.width; val H = overlay.height
@@ -221,6 +237,7 @@ class ScreenTranslator(private val act: Activity, private val overlay: FrameLayo
                 }
                 boxes = shown
                 if (shown == 0) { status("Terjemahan gagal. Periksa internet.", 3500); return@post }
+                if (quiet) { overlay.visibility = View.VISIBLE; return@post }
                 val close = TextView(act)
                 close.text = "Tutup terjemahan gambar"
                 close.setTextColor(Color.parseColor("#1A1530"))
@@ -237,6 +254,11 @@ class ScreenTranslator(private val act: Activity, private val overlay: FrameLayo
         }
     }
 }
+
+data class OcrReq(val rects: List<Rect>, val force: Boolean, val quiet: Boolean)
+fun parseReq(json: String?): OcrReq = try {
+    val o = org.json.JSONObject(json ?: "{}"); OcrReq(parseRegions(json), o.optBoolean("force"), o.optBoolean("quiet"))
+} catch (e: Exception) { OcrReq(emptyList(), false, false) }
 
 /** Mengubah daftar area dari halaman web (piksel CSS) menjadi piksel layar. */
 fun parseRegions(json: String?): List<Rect> = try {
