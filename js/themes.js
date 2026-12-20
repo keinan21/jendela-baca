@@ -140,6 +140,7 @@ const Themes = (() => {
     document.body.dataset.card = t.card;
     document.body.dataset.theme = t.id;
     document.querySelector('meta[name=theme-color]').content = pal.bg1;
+    try { window.JBNative && JBNative.setBarColor(pal.bg1, pal.isDark); } catch (e) {}
     document.body.classList.toggle('calm', calm());
     if (curId !== t.id || opts.force) buildBg(t, pal);
     curId = t.id;

@@ -217,18 +217,27 @@ const Parsers = (() => {
     try { const m = await pdf.getMetadata(); const t = norm(m.info && m.info.Title); if (t && t.length > 2 && !/^(untitled|anonymous|\(anonymous\))|microsoft word|^document\d*$/i.test(t)) title = t; } catch (e) {}
     let cover = null;
     try { const c = await renderPage(pdf, 1, 180); cover = await thumb(c); } catch (e) {}
+    const PER = 10, N = pdf.numPages;
     const sections = [];
-    for (let i = 1; i <= pdf.numPages; i++) sections.push({ title: `Hal. ${i}`, blocks: null });
+    for (let a = 1; a <= N; a += PER) { const b = Math.min(N, a + PER - 1); sections.push({ title: a === b ? `Hal. ${a}` : `Hal. ${a}–${b}`, from: a, to: b, blocks: null }); }
     return {
-      title, cover, sections, pdf, isPdf: true,
+      title, cover, sections, pdf, isPdf: true, pages: N, per: PER,
       async load(i) {
         const sec = this.sections[i];
         if (sec.blocks) return sec.blocks;
-        const page = await pdf.getPage(i + 1);
-        const tc = await page.getTextContent();
-        sec.blocks = pdfBlocks(tc.items);
-        if (!sec.blocks.length) sec.blocks = [{ t: 'pdfimg', page: i + 1, x: '' }];
-        return sec.blocks;
+        const out = [];
+        for (let p = sec.from; p <= sec.to; p++) {
+          const page = await pdf.getPage(p);
+          const tc = await page.getTextContent();
+          const bl = pdfBlocks(tc.items);
+          const chars = bl.reduce((a, b) => a + b.x.length, 0);
+          if (p > sec.from || i > 0) out.push({ t: 'pgmark', x: '', pg: p });
+          // halaman berupa gambar (sampul, ilustrasi, hasil scan): tampilkan gambarnya utuh
+          if (chars < 160) { const v = page.getViewport({ scale: 1 }); out.push({ t: 'pdfimg', page: p, x: '', pg: p, ar: v.width / v.height }); bl.forEach(b => { b.pg = p; }); }
+          else bl.forEach(b => { b.pg = p; out.push(b); });
+        }
+        sec.blocks = out;
+        return out;
       },
       renderPage: (n, w) => renderPage(pdf, n, w)
     };

@@ -58,6 +58,7 @@ class ReaderView {
     let blocks;
     try { blocks = await this.doc.load(sec); } catch (e) { blocks = [{ t: 'p', x: 'Bagian ini tidak bisa dibaca: ' + e.message }]; }
     if (g !== this.gen) return;
+    if (this._io) { this._io.disconnect(); this._io = null; }
     this.blocks = blocks; this.tr = new Array(blocks.length);
     this.marks = this.o.getMarks ? await this.o.getMarks(sec) : new Map();
     this.render();
@@ -72,15 +73,20 @@ class ReaderView {
     const frag = document.createDocumentFragment();
     const secT = this.doc.sections[this.sec].title;
     const showTitle = secT && !(this.blocks[0] && (this.blocks[0].t === 'h' || this.blocks[0].t === 'h2'));
-    if (showTitle && this.doc.sections.length > 1) { const h = document.createElement('div'); h.className = 'sec-title'; h.textContent = secT; frag.appendChild(h); }
+    if (showTitle && this.doc.sections.length > 1 && !this.doc.isPdf) { const h = document.createElement('div'); h.className = 'sec-title'; h.textContent = secT; frag.appendChild(h); }
     this.els = this.blocks.map((b, i) => {
       const d = document.createElement('div');
       d.className = 'blk ' + (b.t === 'p' ? '' : b.t);
       d.dataset.i = i;
       if (b.t === 'img') { const im = document.createElement('img'); im.loading = 'lazy'; im.src = b.src; im.alt = b.alt || ''; im.referrerPolicy = 'no-referrer'; im.onerror = () => d.remove(); d.appendChild(im); }
       else if (b.t === 'pdfimg') {
-        const n = document.createElement('div'); n.className = 'note'; n.textContent = 'Halaman ini berupa gambar (hasil scan), jadi belum bisa diterjemahkan.'; d.appendChild(n);
-        if (this.doc.renderPage) this.doc.renderPage(b.page, Math.min(900, this.area.clientWidth)).then(c => d.insertBefore(c, n)).catch(() => {});
+        const box = document.createElement('div'); box.className = 'pdfpage';
+        box.style.aspectRatio = String(b.ar || 0.7);
+        box.style.setProperty('--ar', b.ar || 0.7);
+        d.appendChild(box);
+        this._lazyPage(box, b.page);
+      } else if (b.t === 'pgmark') {
+        d.textContent = 'hal. ' + b.pg;
       } else if (b.t === 'linkset') {
         const det = document.createElement('details'); const sm = document.createElement('summary'); sm.textContent = `Tautan (${b.links.length})`; det.appendChild(sm);
         det.appendChild(this._links(b.links)); d.appendChild(det);
@@ -100,6 +106,16 @@ class ReaderView {
       nb.textContent = 'Lanjut: ' + (this.doc.sections[this.sec + 1].title || 'bagian berikutnya') + ' ›'; frag.appendChild(nb);
     }
     inner.appendChild(frag);
+  }
+  _lazyPage(box, n) {
+    if (!this.doc.renderPage) return;
+    if (!this._io) this._io = new IntersectionObserver(es => es.forEach(e => {
+      if (!e.isIntersecting || e.target.dataset.done) return;
+      e.target.dataset.done = 1; this._io.unobserve(e.target);
+      const w = Math.min(1100, Math.max(320, this.area.clientWidth));
+      this.doc.renderPage(+e.target.dataset.page, w).then(c => { e.target.innerHTML = ''; e.target.appendChild(c); }).catch(() => { e.target.textContent = 'Halaman tidak bisa ditampilkan'; });
+    }), { rootMargin: '800px 800px' });
+    box.dataset.page = n; this._io.observe(box);
   }
   _links(ls) {
     const w = document.createElement('div'); w.className = 'links';
@@ -130,7 +146,7 @@ class ReaderView {
 
   async _translateAll(start, g) {
     const idx = [];
-    const ok = i => this.blocks[i].x && !['img', 'pdfimg', 'linkset', 'pre'].includes(this.blocks[i].t);
+    const ok = i => this.blocks[i].x && !['img', 'pdfimg', 'linkset', 'pre', 'pgmark'].includes(this.blocks[i].t);
     for (let i = start; i < this.blocks.length; i++) if (ok(i)) idx.push(i);
     for (let i = 0; i < start; i++) if (ok(i)) idx.push(i);
     if (!idx.length) { this.o.onStatus && this.o.onStatus('', 'done'); return; }
@@ -243,17 +259,17 @@ class ReaderView {
 
   /* baca keras */
   speak(from) {
-    if (!('speechSynthesis' in window)) { this.o.onSpeakState && this.o.onSpeakState(false, 'Perangkat ini tidak mendukung baca keras'); return; }
+    if (!Say.supported()) { this.o.onSpeakState && this.o.onSpeakState(false, 'Perangkat ini tidak mendukung baca keras'); return; }
     this.stopSpeak(true);
+    const run = this.speakRun = {};
     this.speaking = true; this.o.onSpeakState && this.o.onSpeakState(true);
     let i = from == null ? this.anchor().i : from;
     const sg = this.gen;
-    const nextOne = () => {
-      if (!this.speaking) return;
-      if (sg !== this.gen) return;
-      while (i < this.blocks.length && (!this.blocks[i].x || ['img', 'pdfimg', 'linkset'].includes(this.blocks[i].t))) i++;
+    const nextOne = async () => {
+      if (!this.speaking || this.speakRun !== run || sg !== this.gen) return;
+      while (i < this.blocks.length && (!this.blocks[i].x || ['img', 'pdfimg', 'linkset', 'pgmark'].includes(this.blocks[i].t))) i++;
       if (i >= this.blocks.length) {
-        if (this.sec < this.doc.sections.length - 1) { const s = this.sec + 1; this.go(s, 0).then(() => { this.speak(0); }); }
+        if (this.sec < this.doc.sections.length - 1) { const s = this.sec + 1; this.go(s, 0).then(() => { if (this.speakRun === run) this.speak(0); }); }
         else this.stopSpeak();
         return;
       }
@@ -261,21 +277,16 @@ class ReaderView {
       const el = this.els[i]; el.classList.add('speaking');
       if (!this.paged()) { const r = el.getBoundingClientRect(), ar = this.area.getBoundingClientRect(); if (r.top < ar.top + 20 || r.bottom > ar.bottom - 20) this.area.scrollTo({ top: el.offsetTop - 60, behavior: 'smooth' }); }
       else { const step = this.pageStep(); const p = Math.floor(el.offsetLeft / step) * step; if (Math.abs(this.inner.scrollLeft - p) > 4) this.inner.scrollLeft = p; }
-      const u = new SpeechSynthesisUtterance(this._txt(i));
       const useId = this.lang === 'id' && this.tr[i];
-      u.lang = useId ? 'id-ID' : 'en-US'; u.rate = Settings.get('rate') || 1;
-      const v = speechSynthesis.getVoices().find(v => v.lang.replace('_', '-').startsWith(useId ? 'id' : 'en'));
-      if (v) u.voice = v;
-      u.onend = () => { i++; nextOne(); };
-      u.onerror = (e) => { if (e.error === 'interrupted' || e.error === 'canceled') return; i++; nextOne(); };
-      this._utt = u;
-      speechSynthesis.speak(u);
+      const ok = await Say.speak(this._txt(i), useId ? 'id-ID' : 'en-US', Settings.get('rate') || 1);
+      if (!ok || this.speakRun !== run) return;
+      i++; nextOne();
     };
     nextOne();
   }
   stopSpeak(quiet) {
-    this.speaking = false;
-    try { speechSynthesis.cancel(); } catch (e) {}
+    this.speaking = false; this.speakRun = null;
+    Say.stop();
     this.els.forEach(e => e.classList.remove('speaking'));
     if (!quiet) this.o.onSpeakState && this.o.onSpeakState(false);
   }

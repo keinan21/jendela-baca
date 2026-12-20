@@ -99,3 +99,29 @@ const Tr = (() => {
 })();
 
 const POS_ID = { noun: 'kata benda', verb: 'kata kerja', adjective: 'kata sifat', adverb: 'kata keterangan', pronoun: 'kata ganti', preposition: 'kata depan', conjunction: 'kata hubung', interjection: 'kata seru', abbreviation: 'singkatan', phrase: 'frasa', prefix: 'awalan', suffix: 'akhiran', article: 'kata sandang', particle: 'partikel' };
+
+/* Suara: memakai TTS bawaan Android bila berjalan di APK, selain itu Web Speech */
+const Say = (() => {
+  const N = window.JBNative;
+  let seq = 0; const waiters = {};
+  window.__jbSpeakEnd = (id, ok) => { const w = waiters[id]; delete waiters[id]; w && w(ok); };
+  function supported() { return !!N || 'speechSynthesis' in window; }
+  // mengembalikan Promise yang selesai saat kalimat habis dibacakan (true) atau dibatalkan/gagal (false)
+  function speak(text, lang = 'en-US', rate = 1) {
+    if (N) { const id = 's' + (++seq); return new Promise(res => { waiters[id] = res; N.speak(id, text, lang, rate); }); }
+    return new Promise(res => {
+      try {
+        const u = new SpeechSynthesisUtterance(text); u.lang = lang; u.rate = rate;
+        const v = speechSynthesis.getVoices().find(v => v.lang.replace('_', '-').startsWith(lang.slice(0, 2))); if (v) u.voice = v;
+        u.onend = () => res(true); u.onerror = e => res(e.error === 'interrupted' || e.error === 'canceled' ? false : true);
+        speechSynthesis.speak(u);
+      } catch (e) { res(false); }
+    });
+  }
+  function stop() {
+    if (N) { try { N.stopSpeak(); } catch (e) {} Object.keys(waiters).forEach(k => window.__jbSpeakEnd(k, false)); return; }
+    try { speechSynthesis.cancel(); } catch (e) {}
+  }
+  if (!N && 'speechSynthesis' in window) { speechSynthesis.getVoices(); speechSynthesis.onvoiceschanged = () => {}; }
+  return { speak, stop, supported };
+})();
