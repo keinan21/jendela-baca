@@ -223,6 +223,7 @@ class MainActivity : Activity() {
         }
         @JavascriptInterface fun takeWords(): String = WordBook.take(this@MainActivity)
         @JavascriptInterface fun translateScreen(lang: String) { main.post { ocr.run(web) } }
+        @JavascriptInterface fun translateRegions(json: String) { val r = parseRegions(json); main.post { ocr.run(web, r) } }
         @JavascriptInterface fun clearOverlay() { if (ocr.showing) ocr.clear() }
         @JavascriptInterface fun setBarColor(hex: String, dark: Boolean) {
             main.post {

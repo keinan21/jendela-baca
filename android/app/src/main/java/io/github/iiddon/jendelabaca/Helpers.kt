@@ -103,43 +103,119 @@ class ScreenTranslator(private val act: Activity, private val overlay: FrameLayo
     }
     private fun drawFallback(target: View, bmp: Bitmap): Bitmap? = try { target.draw(Canvas(bmp)); bmp } catch (e: Exception) { null }
 
-    fun run(target: View) {
+    private var regions: List<Rect> = emptyList()
+
+    /** regions: area gambar (dalam piksel layar target) yang boleh diterjemahkan; kosong = seluruh layar. */
+    fun run(target: View, regs: List<Rect> = emptyList()) {
         if (busy) { status("Masih membaca tulisan…", 1500); return }
         if (showing) { clear(); return }
+        regions = regs
         busy = true
         overlay.removeAllViews(); overlay.visibility = View.GONE; banner = null
         capture(target) { bmp ->
             if (bmp == null) { busy = false; status("Layar tidak bisa dibaca", 3000); return@capture }
             status("Membaca tulisan di gambar…")
             recognizer.process(InputImage.fromBitmap(bmp, 0))
-                .addOnSuccessListener { text -> onText(text.textBlocks.filter { b -> b.boundingBox != null && b.text.count { it.isLetter() } >= 2 }) }
+                .addOnSuccessListener { text ->
+                    val bl = text.textBlocks.filter { b -> b.boundingBox != null && b.text.count { it.isLetter() } >= 2 }
+                        .filter { b -> regions.isEmpty() || regions.any { it.contains(b.boundingBox!!.centerX(), b.boundingBox!!.centerY()) } }
+                    onText(bl)
+                }
                 .addOnFailureListener { busy = false; status("Gagal membaca tulisan: ${it.message}", 4000) }
         }
     }
 
+    /** Satu balon dialog = satu kelompok teks. */
+    private class Bubble(var box: Rect, val lines: MutableList<String>, var lineH: Int)
+
+    // Gabungkan potongan teks yang berdekatan (satu balon sering terbaca jadi beberapa potongan)
+    private fun merge(blocks: List<com.google.mlkit.vision.text.Text.TextBlock>): List<Bubble> {
+        val bs = blocks.map { b ->
+            val box = Rect(b.boundingBox!!)
+            val lh = maxOf(8, box.height() / maxOf(1, b.lines.size))
+            Bubble(box, b.lines.map { it.text }.toMutableList(), lh)
+        }.sortedBy { it.box.top }.toMutableList()
+        var changed = true
+        while (changed) {
+            changed = false
+            loop@ for (i in bs.indices) for (j in i + 1 until bs.size) {
+                val a = bs[i]; val c = bs[j]
+                val ovX = minOf(a.box.right, c.box.right) - maxOf(a.box.left, c.box.left)
+                val minW = minOf(a.box.width(), c.box.width())
+                val gapY = maxOf(c.box.top - a.box.bottom, a.box.top - c.box.bottom)
+                val lh = maxOf(a.lineH, c.lineH)
+                if (ovX > minW * 0.3 && gapY < lh * 0.9) {
+                    val first = if (a.box.top <= c.box.top) a else c; val second = if (first === a) c else a
+                    first.lines.addAll(second.lines); first.box.union(second.box); first.lineH = lh
+                    bs.remove(second); changed = true; break@loop
+                }
+            }
+        }
+        return bs
+    }
+
+    // Efek suara (GRAAAH, VRRRN) dibiarkan apa adanya
+    private fun isSfx(t: String): Boolean {
+        val w = t.trim().split(Regex("\\s+"))
+        return w.size == 1 && (Regex("(\\p{L})\\1{2,}").containsMatchIn(t) || t.count { it.isLetter() } <= 1)
+    }
+
+    private fun prepare(lines: List<String>): Pair<String, Boolean> {
+        val sb = StringBuilder()
+        for (l in lines) {
+            val t = l.trim(); if (t.isEmpty()) continue
+            if (sb.endsWith("-") && t.first().isLetter()) sb.setLength(sb.length - 1) else if (sb.isNotEmpty()) sb.append(' ')
+            sb.append(t)
+        }
+        var text = sb.toString().replace(Regex("\\s+"), " ").replace(Regex("\\.{2,}"), "…")
+        val letters = text.filter { it.isLetter() }
+        val caps = letters.isNotEmpty() && letters.count { it.isUpperCase() } >= letters.length * 0.8
+        if (caps) {
+            // huruf kapital semua (gaya manga) membuat terjemahan kaku: ubah ke huruf kalimat dulu
+            val low = text.lowercase()
+            val out = StringBuilder(); var start = true
+            for (ch in low) { if (start && ch.isLetter()) { out.append(ch.uppercaseChar()); start = false } else out.append(ch); if (ch in ".!?…") start = true }
+            text = out.toString().replace(Regex("\\bi\\b"), "I").replace(Regex("\\bi'"), "I'")
+        }
+        return text to caps
+    }
+
     private fun onText(blocks: List<com.google.mlkit.vision.text.Text.TextBlock>) {
-        if (blocks.isEmpty()) { busy = false; status("Tidak ada tulisan yang terbaca di layar", 3000); return }
-        status("Menerjemahkan ${blocks.size} teks…")
-        val texts = blocks.map { b -> b.lines.joinToString(" ") { it.text }.replace(Regex("-\\s+(?=[a-zA-Z])"), "") }
+        if (blocks.isEmpty()) { busy = false; status(if (regions.isEmpty()) "Tidak ada tulisan yang terbaca di layar" else "Tidak ada tulisan yang terbaca di gambar", 3000); return }
+        val bubbles = merge(blocks).filter { !isSfx(it.lines.joinToString(" ")) }
+        if (bubbles.isEmpty()) { busy = false; status("Hanya ada efek suara, tidak ada yang perlu diterjemahkan", 3000); return }
+        val prep = bubbles.map { prepare(it.lines) }
+        status("Menerjemahkan ${bubbles.size} teks…")
         Translator.pool.execute {
-            val res = try { Translator.translate(texts, "auto", "id") } catch (e: Exception) { List(texts.size) { null } }
+            val res = try { Translator.translate(prep.map { it.first }, "en", "id") } catch (e: Exception) { List(prep.size) { null } }
             main.post {
                 busy = false
                 overlay.removeAllViews(); banner = null; main.removeCallbacks(hideBanner)
                 var shown = 0
-                blocks.forEachIndexed { i, b ->
-                    val r = res[i] ?: return@forEachIndexed
-                    val box = b.boundingBox!!
+                val W = overlay.width; val H = overlay.height
+                bubbles.forEachIndexed { i, b ->
+                    var r = res[i] ?: return@forEachIndexed
+                    if (prep[i].second) r = r.uppercase()
+                    val box = Rect(b.box)
+                    // beri ruang sedikit lebih lebar agar kata tidak terpotong di tengah
+                    val growX = maxOf(act.dp(6f).toInt(), (box.width() * 0.12f).toInt()); val growY = act.dp(4f).toInt()
+                    box.inset(-growX, -growY)
+                    if (box.left < 0) box.offset(-box.left, 0); if (W > 0 && box.right > W) box.offset(W - box.right, 0)
+                    box.left = maxOf(0, box.left); box.top = maxOf(0, box.top)
                     val pad = act.dp(3f).toInt()
                     val tv = TextView(act)
                     tv.text = r
                     tv.setTextColor(Color.BLACK)
                     tv.gravity = Gravity.CENTER
+                    tv.typeface = android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD)
                     tv.setPadding(pad, pad, pad, pad)
-                    tv.background = GradientDrawable().apply { setColor(Color.argb(245, 255, 255, 255)); cornerRadius = act.dp(6f); setStroke(1, Color.argb(60, 0, 0, 0)) }
-                    tv.setAutoSizeTextTypeUniformWithConfiguration(6, 22, 1, TypedValue.COMPLEX_UNIT_SP)
-                    val lp = FrameLayout.LayoutParams(box.width() + pad * 2, maxOf(box.height() + pad * 2, act.dp(18f).toInt()))
-                    lp.leftMargin = maxOf(0, box.left - pad); lp.topMargin = maxOf(0, box.top - pad)
+                    tv.breakStrategy = android.text.Layout.BREAK_STRATEGY_BALANCED
+                    tv.hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE
+                    tv.background = GradientDrawable().apply { setColor(Color.argb(250, 255, 255, 255)); cornerRadius = act.dp(10f) }
+                    tv.setAutoSizeTextTypeUniformWithConfiguration(6, 20, 1, TypedValue.COMPLEX_UNIT_SP)
+                    val lp = FrameLayout.LayoutParams(box.width(), maxOf(box.height(), act.dp(20f).toInt()))
+                    lp.leftMargin = box.left; lp.topMargin = box.top
+                    if (H > 0 && lp.topMargin + lp.height > H) lp.topMargin = maxOf(0, H - lp.height)
                     tv.setOnClickListener { clear() }
                     overlay.addView(tv, lp); shown++
                 }
@@ -161,6 +237,12 @@ class ScreenTranslator(private val act: Activity, private val overlay: FrameLayo
         }
     }
 }
+
+/** Mengubah daftar area dari halaman web (piksel CSS) menjadi piksel layar. */
+fun parseRegions(json: String?): List<Rect> = try {
+    val o = org.json.JSONObject(json ?: "{}"); val dpr = o.optDouble("dpr", 1.0); val a = o.optJSONArray("rects") ?: JSONArray()
+    List(a.length()) { i -> val r = a.getJSONArray(i); Rect((r.getDouble(0) * dpr).toInt(), (r.getDouble(1) * dpr).toInt(), (r.getDouble(2) * dpr).toInt(), (r.getDouble(3) * dpr).toInt()) }
+} catch (e: Exception) { emptyList() }
 
 /** Kamus kata: mencari arti, menampilkan dialog, dan menyimpan ke kosakata. */
 object WordBook {

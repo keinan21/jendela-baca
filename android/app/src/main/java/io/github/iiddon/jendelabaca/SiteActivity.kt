@@ -83,7 +83,7 @@ class SiteActivity : Activity() {
             scaleType = ImageView.ScaleType.CENTER
             background = GradientDrawable().apply { setColor(ACCENT); cornerRadius = dp(12f) }
             isClickable = true; isFocusable = true
-            setOnClickListener { ocr.run(web) }
+            setOnClickListener { translateImages() }
         }
         add(ocrBtn, dp(48f).toInt())
         val lpLast = bar.getChildAt(bar.childCount - 1).layoutParams as LinearLayout.LayoutParams; lpLast.marginEnd = 0
@@ -144,6 +144,20 @@ class SiteActivity : Activity() {
         (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(url.windowToken, 0)
         url.clearFocus()
         web.loadUrl(u)
+    }
+
+    // hanya gambar yang terlihat di layar (bukan menu/tulisan situs yang sudah diterjemahkan)
+    private fun translateImages() {
+        if (ocr.showing) { ocr.clear(); return }
+        val js = "(function(){var v=window.visualViewport||{offsetLeft:0,offsetTop:0,scale:1},H=innerHeight,W=innerWidth,o=[];" +
+            "document.querySelectorAll('img,canvas,video').forEach(function(e){var r=e.getBoundingClientRect();" +
+            "if(r.width>100&&r.height>100&&r.bottom>0&&r.top<H&&r.right>0&&r.left<W){var s=v.scale||1;" +
+            "o.push([(Math.max(0,r.left)-v.offsetLeft)*s,(Math.max(0,r.top)-v.offsetTop)*s,(Math.min(W,r.right)-v.offsetLeft)*s,(Math.min(H,r.bottom)-v.offsetTop)*s])}});" +
+            "return JSON.stringify({dpr:devicePixelRatio,rects:o})})()"
+        web.evaluateJavascript(js) { res ->
+            val raw = try { org.json.JSONTokener(res).nextValue() as? String } catch (e: Exception) { null }
+            ocr.run(web, parseRegions(raw))
+        }
     }
 
     private fun toggleLang() {

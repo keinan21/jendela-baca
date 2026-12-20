@@ -1,5 +1,5 @@
 /* Jendela Baca — aplikasi utama */
-const VERSION = 4, VERSION_DATE = '21 Des 2026';
+const VERSION = 5, VERSION_DATE = '21 Des 2026';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -459,7 +459,7 @@ function openTextSettings(view) {
   const o = (k, v, l) => `<button data-k="${k}" data-v="${v}" class="${String(cs[k]) === String(v) ? 'on' : ''}">${l}</button>`;
   const sh = openSheet(`<h3>Tampilan teks</h3>
     <div class="set-row"><span class="lbl">Ukuran huruf <small id="szLbl">${cs.rsize}px</small></span></div>
-    <input type="range" min="14" max="28" step="1" value="${cs.rsize}" id="szRange" aria-label="Ukuran huruf">
+    <input type="range" min="10" max="28" step="1" value="${cs.rsize}" id="szRange" aria-label="Ukuran huruf">
     <div class="set-row"><span class="lbl">Jenis huruf</span><div class="opts">${o('rfont', 'serif', 'Serif')}${o('rfont', 'sans', 'Sans')}</div></div>
     <div class="set-row"><span class="lbl">Jarak baris</span><div class="opts">${o('rlh', 1.45, 'Rapat')}${o('rlh', 1.65, 'Normal')}${o('rlh', 1.9, 'Lega')}</div></div>
     <div class="set-row"><span class="lbl">Warna kertas</span><div class="opts paper-opts">
@@ -1046,7 +1046,7 @@ function renderSettings() {
     </div>
     <div class="set-h">Membaca</div><div class="set-group">
       <div class="set-row"><span class="lbl">Bahasa tampilan<small>Teks Inggris langsung diganti terjemahannya</small></span><div class="opts">${o('lang', 'id', 'Indonesia')}${o('lang', 'en', 'Asli')}</div></div>
-      <div class="set-row"><span class="lbl">Ukuran huruf <small id="sSz">${s.rsize}px</small></span><input type="range" min="14" max="28" value="${s.rsize}" id="sRange" style="max-width:170px" aria-label="Ukuran huruf"></div>
+      <div class="set-row"><span class="lbl">Ukuran huruf <small id="sSz">${s.rsize}px</small></span><input type="range" min="10" max="28" value="${s.rsize}" id="sRange" style="max-width:170px" aria-label="Ukuran huruf"></div>
       <div class="set-row"><span class="lbl">Jenis huruf</span><div class="opts">${o('rfont', 'serif', 'Serif')}${o('rfont', 'sans', 'Sans')}</div></div>
       <div class="set-row"><span class="lbl">Kecepatan baca keras <small id="sRate">${s.rate}×</small></span><input type="range" min="0.6" max="1.6" step="0.1" value="${s.rate}" id="rRange" style="max-width:170px" aria-label="Kecepatan baca keras"></div>
     </div>
@@ -1188,7 +1188,17 @@ async function takeNativeWords() {
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden) takeNativeWords(); });
 let ocrShown = false;
-$('#rdOcr').onclick = () => { if (window.JBNative) { ocrShown = true; JBNative.translateScreen(lang()); } };
+$('#rdOcr').onclick = () => {
+  if (!window.JBNative) return;
+  ocrShown = true;
+  // hanya area gambar di dalam buku yang terlihat, bukan tombol & bilah aplikasi
+  const ar = $('#rdArea').getBoundingClientRect();
+  const rects = $$('#rdArea .pdfpage, #rdArea .blk.img img').map(e => e.getBoundingClientRect())
+    .filter(r => r.width > 40 && r.height > 40 && r.bottom > ar.top && r.top < ar.bottom)
+    .map(r => [Math.max(r.left, ar.left), Math.max(r.top, ar.top), Math.min(r.right, ar.right), Math.min(r.bottom, ar.bottom)]);
+  if (JBNative.translateRegions) JBNative.translateRegions(JSON.stringify({ dpr: devicePixelRatio, rects }));
+  else JBNative.translateScreen(lang());
+};
 $('#rdArea').addEventListener('scroll', () => { if (ocrShown && window.JBNative) { ocrShown = false; JBNative.clearOverlay(); } }, { passive: true });
 
 /* ===================== mulai ===================== */

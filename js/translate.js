@@ -4,6 +4,8 @@ const Tr = (() => {
   const GT = 'https://translate.googleapis.com/translate_a/single';
   const MAX = 4500;
   const key = (t, sl, tl) => sl + '>' + tl + '|' + t;
+  const BAD = /MYMEMORY WARNING|QUERY LENGTH LIMIT|INVALID LANGUAGE PAIR|USAGELIMITS/i;
+  const good = v => typeof v === 'string' ? !BAD.test(v) : v !== undefined && v !== null;
 
   async function fetchT(url, opt, ms = 15000) {
     const c = new AbortController(); const id = setTimeout(() => c.abort(), ms);
@@ -22,8 +24,10 @@ const Tr = (() => {
   async function mymemory(text, sl, tl) {
     const r = await fetchT(`https://api.mymemory.translated.net/get?q=${encodeURIComponent(text.slice(0, 480))}&langpair=${sl === 'auto' ? 'en' : sl}|${tl}`);
     const d = await r.json();
-    if (!d.responseData) throw new Error('mm');
-    return d.responseData.translatedText;
+    const t = d.responseData && d.responseData.translatedText;
+    // MyMemory mengirim pesan batas harian sebagai "terjemahan": anggap gagal
+    if (!t || +d.responseStatus !== 200 || BAD.test(t)) throw new Error('mm');
+    return t;
   }
   const wait = ms => new Promise(r => setTimeout(r, ms));
   async function retry(fn, n = 2) { for (let i = 0; ; i++) { try { return await fn(); } catch (e) { if (i >= n - 1) throw e; await wait(500 + i * 700); } } }
@@ -63,11 +67,11 @@ const Tr = (() => {
   async function many(texts, onPart, sl = 'en', tl = 'id') {
     const out = new Array(texts.length);
     const need = [];
-    texts.forEach((t, i) => { const m = mem.get(key(t, sl, tl)); if (m !== undefined) { out[i] = m; onPart && onPart(i, m, true); } else need.push(i); });
+    texts.forEach((t, i) => { const m = mem.get(key(t, sl, tl)); if (m !== undefined && good(m)) { out[i] = m; onPart && onPart(i, m, true); } else need.push(i); });
     if (need.length) {
       const cached = await DB.getMany('tr', need.map(i => key(texts[i], sl, tl)));
       const still = [];
-      need.forEach((i, n) => { if (cached[n] !== undefined) { out[i] = cached[n]; mem.set(key(texts[i], sl, tl), cached[n]); onPart && onPart(i, cached[n], true); } else still.push(i); });
+      need.forEach((i, n) => { if (cached[n] !== undefined && good(cached[n])) { out[i] = cached[n]; mem.set(key(texts[i], sl, tl), cached[n]); onPart && onPart(i, cached[n], true); } else still.push(i); });
       // kelompokkan
       const groups = []; let g = [], len = 0;
       for (const i of still) {
@@ -80,7 +84,7 @@ const Tr = (() => {
       const run = async (grp) => {
         const res = await batch(grp.map(i => texts[i].length > 4500 ? texts[i].slice(0, 4500) : texts[i]), sl, tl);
         const pairs = [];
-        grp.forEach((i, n) => { out[i] = res[n]; mem.set(key(texts[i], sl, tl), res[n]); pairs.push([key(texts[i], sl, tl), res[n]]); onPart && onPart(i, res[n], false); });
+        grp.forEach((i, n) => { if (!good(res[n])) { onPart && onPart(i, null, false); return; } out[i] = res[n]; mem.set(key(texts[i], sl, tl), res[n]); pairs.push([key(texts[i], sl, tl), res[n]]); onPart && onPart(i, res[n], false); });
         DB.putMany('tr', pairs);
       };
       // dua permintaan berjalan bersamaan
