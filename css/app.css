@@ -481,3 +481,8 @@ body.ereader #s-reader.bars-off .rd-pill{display:block;position:absolute;left:50
 .scrub-bubble{white-space:nowrap}
 .act-grid button.danger{background:rgba(229,72,77,.16);color:#D23B41}.act-grid button.danger svg{color:#D23B41}
 #s-browser.start .web-start{max-width:720px;margin-left:auto;margin-right:auto;width:100%}#s-browser.start .reader-inner{margin-left:auto;margin-right:auto}
+/* v9: sampul beranda menyesuaikan sisa ruang */
+#shelfMini .cover,#shelfMini .add-tile{aspect-ratio:var(--mar,3/3.9)!important}
+.home-body.tight{gap:8px!important}.home-body.tight .home-col{gap:8px}
+.home-body.tight .stat-card{padding:8px 12px}.home-body.tight .stat-card small{display:none}
+.home-body.tighter .shelf-mini .pbar{display:none}.home-body.tighter .cont small{display:none}.home-body.tighter .big-btn small{display:none}

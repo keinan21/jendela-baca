@@ -1,5 +1,5 @@
 /* Jendela Baca — aplikasi utama */
-const VERSION = 8, VERSION_DATE = '22 Des 2026';
+const VERSION = 9, VERSION_DATE = '22 Des 2026';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -162,6 +162,17 @@ function sortBooks(by, asc) {
 }
 const fmtSize = n => !n ? '—' : n < 1024 ? n + ' B' : n < 1048576 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1048576).toFixed(1).replace('.', ',') + ' MB';
 function bookPct(b) { return Math.round((b.pct || 0) * 100); }
+/* Beranda harus muat satu layar: kecilkan sampul bertahap bila ruang kurang (mis. ukuran huruf HP diperbesar) */
+const MINI_AR = ['3/3.9', '3/3.5', '3/3.1', '3/2.7', '3/2.4', '1/0.7', '1/0.6'];
+function fitHome() {
+  const body = $('#s-home .home-body'), mini = $('#shelfMini'); if (!body || !mini || $('#s-home').hidden) return;
+  const over = () => body.scrollHeight > body.clientHeight + 1;
+  body.classList.remove('tight', 'tighter');
+  for (const ar of MINI_AR) { mini.style.setProperty('--mar', ar); if (!over()) return; }
+  body.classList.add('tight'); if (!over()) return;
+  body.classList.add('tighter');
+}
+addEventListener('resize', () => { clearTimeout(fitHome.t); fitHome.t = setTimeout(fitHome, 120); });
 async function renderHome() {
   const recent = sortBooks('date', false);
   const c = recent.filter(b => b.opened).find(b => (b.pct || 0) < 0.995) || recent.find(b => b.opened) || recent[0];
@@ -183,6 +194,7 @@ async function renderHome() {
     $('#statTitle').textContent = week ? `${week} kata baru minggu ini` : `${words.length} kata tersimpan`;
     $('#statSub').textContent = due ? `${due} kata perlu diulang · ketuk untuk latihan` : 'Ketuk untuk lihat kosakatamu';
   } else { $('#statTitle').textContent = 'Belum ada kata tersimpan'; $('#statSub').textContent = 'Tekan lama sebuah kata saat membaca untuk menyimpannya'; }
+  fitHome(); requestAnimationFrame(fitHome); setTimeout(fitHome, 400);
 }
 onShow.home = () => { renderHome(); };
 $('#s-home').addEventListener('click', e => {
@@ -1261,11 +1273,11 @@ const CONF_NAME = { star: 'bintang', petal: 'kelopak', leaf: 'daun', flake: 'kep
 function renderThemes() {
   const pts = Settings.get('points') || 0; const curT = Settings.get('theme');
   const t0 = Themes.current();
-  $('#pointPill').textContent = `${pts} ${t0.pt}`;
-  $('#themeHint').innerHTML = `Ketuk tema untuk mencoba dulu. Kumpulkan poin dengan menyimpan kata (+2), latihan kartu (+1) dan menyelesaikan bagian buku (+1) untuk membuka tema baru.`;
+  $('#pointPill').hidden = true;
+  $('#themeHint').innerHTML = `Semua ${Themes.list.length} tema terbuka. Ketuk tema untuk mencoba dulu, lalu tekan <b>Pakai tema</b>.`;
   const g = $('#themeGrid'); g.innerHTML = '';
   Themes.list.forEach(t => {
-    const locked = (t.unlock || 0) > pts;
+    const locked = false; // semua tema terbuka
     const b = document.createElement('button'); b.className = 'tcard' + (t.id === curT ? ' cur' : ''); b.dataset.t = t.id;
     b.innerHTML = `<div class="tp"></div><b>${esc(t.name)}</b><small>${esc(t.trait)}</small>${t.id === curT ? '<span class="now">DIPAKAI</span>' : ''}${locked ? `<div class="lock">${SVG.lock}Terbuka di ${t.unlock} poin</div>` : ''}`;
     g.appendChild(b); Themes.miniPreview(b, t);
@@ -1275,7 +1287,6 @@ onShow.themes = renderThemes;
 $('#themeGrid').addEventListener('click', e => {
   const b = e.target.closest('[data-t]'); if (!b) return;
   const t = Themes.byId[b.dataset.t];
-  if ((t.unlock || 0) > (Settings.get('points') || 0)) { toast(`Kumpulkan ${t.unlock - (Settings.get('points') || 0)} poin lagi untuk membuka ${t.name}`); return; }
   const r = b.getBoundingClientRect();
   startPreview(t, r.left + r.width / 2, r.top + r.height / 2);
 });
@@ -1284,7 +1295,7 @@ function startPreview(t, x, y) {
   previewTheme = { id: t.id, prev: previewTheme ? previewTheme.prev : Settings.get('theme') };
   Themes.wipeTo(t.id, x, y);
   const bar = document.createElement('div'); bar.className = 'preview-bar'; bar.setAttribute('role', 'dialog');
-  bar.innerHTML = `<h3>${esc(t.name)}</h3><ul><li>Latar: ${esc(t.trait.toLowerCase())}</li><li>Gaya kartu: ${CARD_NAME[t.card]}</li><li>Huruf judul: ${esc(t.font)}</li><li>Suara: ${SND_NAME[t.snd]} · perayaan: ${CONF_NAME[t.conf]}</li><li>Nama poin: ${esc(t.pt)}</li></ul>
+  bar.innerHTML = `<h3>${esc(t.name)}</h3><ul><li>Latar: ${esc(t.trait.toLowerCase())}</li><li>Gaya kartu: ${CARD_NAME[t.card]}</li><li>Huruf judul: ${esc(t.font)}</li><li>Suara: ${SND_NAME[t.snd]} · perayaan: ${CONF_NAME[t.conf]}</li></ul>
     <div class="acts"><button class="btn" id="pvCancel">Batal</button><button class="btn primary" id="pvUse">Pakai tema</button></div>`;
   document.body.appendChild(bar);
   $('#pvCancel').onclick = cancelPreview;
