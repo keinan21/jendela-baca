@@ -106,6 +106,14 @@
   }
   function check() { clearTimeout(sigT); sigT = setTimeout(function () { var s = sig(); if (s !== lastSig) { lastSig = s; try { B.pageChanged && B.pageChanged(); } catch (e) {} } }, 200); }
   addEventListener('scroll', check, { passive: true, capture: true });
+  // arah gulir (juga untuk situs yang menggulir di dalam kotak) supaya bilah aplikasi bisa sembunyi/muncul
+  var lastY = new WeakMap(), scT = 0, acc = 0;
+  addEventListener('scroll', function (e) {
+    var t = e.target, el = (t === document || t === document.documentElement || !t) ? document.scrollingElement : t;
+    if (!el || el === document.scrollingElement) return; // gulir halaman utama sudah ditangkap aplikasi
+    var y = el.scrollTop, p = lastY.has(el) ? lastY.get(el) : y; lastY.set(el, y); acc += y - p;
+    if (Date.now() - scT > 120 && Math.abs(acc) > 12) { scT = Date.now(); try { B.onScroll && B.onScroll(Math.round(acc)); } catch (x) {} acc = 0; }
+  }, { passive: true, capture: true });
   addEventListener('load', check, true);
   addEventListener('resize', check);
   addEventListener('transitionend', check, true);

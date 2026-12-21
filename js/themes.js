@@ -149,7 +149,7 @@ const Themes = (() => {
   function applyPaper(pal) {
     const r = document.documentElement.style;
     const paper = Settings.get('paper');
-    const P = { putih: ['#FFFFFF', '#1D1D1F', '#5F6066'], sepia: ['#F4ECD8', '#3B2F20', '#6E5F4A'], malam: ['#121212', '#E4E4E4', '#A0A0A0'] };
+    const P = { putih: ['#FFFFFF', '#1D1D1F', '#5F6066'], krem: ['#FBF5E9', '#2B2620', '#6F665A'], sepia: ['#F1E4C9', '#3B2F20', '#6E5F4A'], abu: ['#3A3D44', '#E2E2E2', '#A9ABB0'], malam: ['#000000', '#B9B9B9', '#7A7A7A'] };
     const x = P[paper] || [pal.paper, pal.ink, pal.ink2];
     r.setProperty('--paper', x[0]); r.setProperty('--ink', x[1]); r.setProperty('--ink2', x[2]);
     r.setProperty('--mark', lum(x[0]) < .3 ? 'rgba(255,214,102,.30)' : 'rgba(255,200,40,.38)');

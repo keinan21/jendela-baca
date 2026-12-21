@@ -42,6 +42,13 @@ class ReaderView {
       const lk = e.target.closest('[data-url]'); if (lk) { this.o.onLink && this.o.onLink(lk.dataset.url); return; }
       if (e.target.closest('.next-sec')) { this.next(); return; }
       if (e.target.closest('summary')) return;
+      if (this.eread() && !this.markMode && !e.target.closest('button, a')) {
+        const r = this.area.getBoundingClientRect(), x = (e.clientX - r.left) / r.width;
+        if (x < 0.25) { this.prev(); return; }
+        if (x > 0.75) { this.next(); return; }
+        // tengah: munculkan bilah bila sedang sembunyi; kalau sudah tampil, ketuk teks tetap menampilkan teks asli
+        if ((this.o.barsHidden && this.o.barsHidden()) || !e.target.closest('.blk') || e.target.closest('img, .pdfimg')) { this.o.onMiddleTap && this.o.onMiddleTap(); return; }
+      }
       const b = e.target.closest('.blk'); if (!b) return;
       const i = +b.dataset.i;
       if (this.markMode) { this.o.onMarkTap && this.o.onMarkTap(this.sec, i, this.blocks[i], this.tr[i]); return; }
@@ -240,7 +247,16 @@ class ReaderView {
     this.o.onProgress && this.o.onProgress(this.sec, a.i, frac);
   }
   lastPage() { const step = this.pageStep(); const l = this.els[this.els.length - 1]; return l ? Math.floor((l.offsetLeft + 4) / step) : 0; }
+  eread() { return document.body.classList.contains('ereader'); }
+  // mode e-reader: balik satu layar penuh (tanpa animasi)
+  _screen(dir) {
+    const sc = this.area, h = sc.clientHeight - 36, max = sc.scrollHeight - sc.clientHeight;
+    if (dir > 0 && sc.scrollTop < max - 4) { sc.scrollTop = Math.min(max, sc.scrollTop + h); setTimeout(() => this._progress(), 40); return true; }
+    if (dir < 0 && sc.scrollTop > 4) { sc.scrollTop = Math.max(0, sc.scrollTop - h); setTimeout(() => this._progress(), 40); return true; }
+    return false;
+  }
   next() {
+    if (this.eread() && !this.paged() && this._screen(1)) return;
     if (this.paged()) {
       const sc = this.inner, step = this.pageStep(); const p = Math.round(sc.scrollLeft / step);
       if (p < this.lastPage()) { sc.scrollLeft = (p + 1) * step; this._progress(); this.slide(1); return; }
@@ -260,11 +276,17 @@ class ReaderView {
   }
   pageEl(pg) { const i = this.blocks.findIndex(b => b.t === 'pgmark' && b.pg === pg); return i >= 0 ? this.els[i] : null; }
   slide(dir) {
+    if (this.eread()) return;
     const el = this.inner; el.classList.remove('slide-l', 'slide-r'); void el.offsetWidth;
     el.classList.add(dir > 0 ? 'slide-l' : 'slide-r');
     clearTimeout(this._slt); this._slt = setTimeout(() => el.classList.remove('slide-l', 'slide-r'), 260);
   }
   prev() {
+    if (this.eread() && !this.paged()) {
+      if (this._screen(-1)) return;
+      if (this.sec > 0) this.go(this.sec - 1, 0, true);
+      return;
+    }
     if (this.paged()) {
       const sc = this.inner, step = this.pageStep();
       if (sc.scrollLeft > 8) { sc.scrollLeft = Math.max(0, Math.round(sc.scrollLeft / step) * step - step); this._progress(); this.slide(-1); return; }

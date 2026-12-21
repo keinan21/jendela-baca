@@ -1,5 +1,5 @@
 /* Jendela Baca — aplikasi utama */
-const VERSION = 7, VERSION_DATE = '21 Des 2026';
+const VERSION = 8, VERSION_DATE = '22 Des 2026';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -72,7 +72,7 @@ function render(prev, anim = true) {
   $$('.screen').forEach(s => { const on = s.dataset.screen === name; if (on && s.hidden && anim) { s.classList.remove('enter'); void s.offsetWidth; s.classList.add('enter'); } s.hidden = !on; });
   const tabRoot = stack[1] && ROOT.includes(stack[1]) ? stack[1] : 'home';
   $$('#tabbar button').forEach(b => b.classList.toggle('on', b.dataset.go === (ROOT.includes(name) ? name : tabRoot)));
-  const full = ['reader', 'browser', 'cards'].includes(name);
+  const full = ['reader', 'cards'].includes(name) || (name === 'browser' && !$('#s-browser').classList.contains('start'));
   $('#tabbar').hidden = full;
   document.body.classList.toggle('reading', full);
   if (onShow[name]) onShow[name](prev);
@@ -146,16 +146,24 @@ function exitApp() {
 /* ===================== beranda ===================== */
 let books = [];
 async function loadBooks() { books = (await DB.all('books')) || []; }
-function sortBooks(by) {
+const SORTS = { name: 'Nama', type: 'Jenis', size: 'Ukuran', date: 'Tanggal' };
+// asc=true: A→Z, kecil→besar, lama→baru
+function sortBooks(by, asc) {
   const b = books.slice();
-  if (by === 'title') b.sort((x, y) => (x.title || '').localeCompare(y.title || ''));
-  else if (by === 'added') b.sort((x, y) => y.added - x.added);
-  else b.sort((x, y) => (y.opened || y.added) - (x.opened || x.added));
+  const t = x => x.opened || x.added || 0;
+  const cmp = {
+    name: (x, y) => (x.title || '').localeCompare(y.title || '', 'id', { numeric: true }),
+    type: (x, y) => (FMT[x.type] || '').localeCompare(FMT[y.type] || '') || (x.title || '').localeCompare(y.title || ''),
+    size: (x, y) => (x.size || 0) - (y.size || 0),
+    date: (x, y) => t(x) - t(y)
+  }[by] || ((x, y) => t(x) - t(y));
+  b.sort(cmp); if (!asc) b.reverse();
   return b;
 }
+const fmtSize = n => !n ? '—' : n < 1024 ? n + ' B' : n < 1048576 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1048576).toFixed(1).replace('.', ',') + ' MB';
 function bookPct(b) { return Math.round((b.pct || 0) * 100); }
 async function renderHome() {
-  const recent = sortBooks('opened');
+  const recent = sortBooks('date', false);
   const c = recent.filter(b => b.opened).find(b => (b.pct || 0) < 0.995) || recent.find(b => b.opened) || recent[0];
   const box = $('#continueBox');
   if (c) {
@@ -163,8 +171,7 @@ async function renderHome() {
   } else {
     box.innerHTML = `<div class="card empty" style="padding:16px"><span>Belum ada buku. Ketuk <b>Buka file</b> untuk menambah PDF, EPUB, DOCX atau TXT dari HP-mu.</span></div>`;
   }
-  const cols = innerWidth >= 760 ? 4 : 3;
-  const show = recent.slice(0, cols - 1);
+  const show = recent.slice(0, 5);
   $('#shelfMini').innerHTML = show.map(b => `<button class="book" data-open="${b.id}">${coverHtml(b)}<span class="t">${esc(b.title)}</span><span class="pbar"><i style="width:${bookPct(b)}%"></i></span></button>`).join('') +
     `<button class="book" id="addTile" aria-label="Tambah buku"><span class="add-tile">+</span><span class="t" style="color:var(--muted)">Tambah buku</span></button>`;
   $('#btnShelfAll').hidden = books.length < 1;
@@ -183,7 +190,7 @@ $('#s-home').addEventListener('click', e => {
   if (e.target.closest('#addTile')) openImport();
 });
 $('#btnOpenFile').onclick = () => openImport();
-$('#btnOpenWeb').onclick = () => { stack = ['home', 'browser']; render('home'); setTimeout(() => !web.cur && $('#webUrl').focus(), 250); };
+$('#btnOpenWeb').onclick = () => { stack = ['home', 'browser']; render('home'); setTimeout(() => { const f = $('#webStartUrl'); if (!web.cur && f) f.focus(); }, 250); };
 $('#btnShelfAll').onclick = () => show('shelf');
 $('#btnThemeTop').onclick = () => show('themes');
 $('#statCard').onclick = () => { stack = ['home', 'vocab']; render('home'); };
@@ -192,9 +199,21 @@ let rT = null; addEventListener('resize', () => { clearTimeout(rT); rT = setTime
 /* ===================== rak ===================== */
 let shelfFolder = '';
 const topFolder = b => (b.folder || '').split('/')[0];
+const posText = b => b.posLabel || (b.opened ? '' : 'Belum dibuka');
+function shelfSortState() {
+  let by = Settings.get('shelfSort'); if (!SORTS[by]) by = 'date';
+  let asc = Settings.get('shelfAsc'); if (asc === undefined) asc = by === 'name' || by === 'type';
+  return { by, asc };
+}
+function sortLabel(by, asc) {
+  return by === 'name' ? (asc ? 'A–Z' : 'Z–A') : by === 'type' ? (asc ? 'A–Z' : 'Z–A') : by === 'size' ? (asc ? 'terkecil' : 'terbesar') : (asc ? 'terlama' : 'terbaru');
+}
 function renderShelf() {
-  const by = Settings.get('shelfSort'); $('#shelfSort').value = by;
-  const all = sortBooks(by);
+  const { by, asc } = shelfSortState();
+  const view = Settings.get('shelfView') || 'grid';
+  $$('.view-seg [data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === view));
+  const all = sortBooks(by, asc);
+  $('#shelfTools').innerHTML = `<button class="chip on" id="sortBtn"><svg viewBox="0 0 24 24"><path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4"/></svg>${SORTS[by]} · ${sortLabel(by, asc)}</button><span class="shelf-count">${all.length} buku</span>`;
   const names = [...new Set(all.map(topFolder).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   if (shelfFolder && shelfFolder !== '__none' && !names.includes(shelfFolder)) shelfFolder = '';
   const chip = (v, l, n) => `<button class="chip ${shelfFolder === v ? 'on' : ''}" data-folder="${esc(v)}">${v && v !== '__none' ? '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>' : ''}${esc(l)} · ${n}</button>`;
@@ -202,37 +221,90 @@ function renderShelf() {
   $('#shelfFolders').innerHTML = names.length ? `<div class="folder-chips">${chip('', 'Semua', all.length)}${names.map(n => chip(n, n, all.filter(b => topFolder(b) === n).length)).join('')}${loose ? chip('__none', 'Tanpa folder', loose) : ''}</div>` +
     (shelfFolder && shelfFolder !== '__none' && shelfFolder !== 'Situs web' ? `<div class="folder-bar"><span>Folder <b style="color:var(--text)">${esc(shelfFolder)}</b></span><button class="btn" id="rescan">Cek file baru</button></div>` : '') : '';
   const list = !shelfFolder ? all : all.filter(b => shelfFolder === '__none' ? !topFolder(b) : topFolder(b) === shelfFolder);
-  $('#shelfGrid').innerHTML = list.length ? list.map(b => `<div class="book"><button class="book" data-open="${b.id}" style="width:100%">${coverHtml(b)}<span class="t">${esc(b.title)}</span><span class="pbar"><i style="width:${bookPct(b)}%"></i></span></button><button class="menu" data-menu="${b.id}" aria-label="Pilihan untuk ${esc(b.title)}">${SVG.dots}</button></div>`).join('')
-    : `<div class="empty" style="grid-column:1/-1">${SVG.book}<span>Rak masih kosong.</span><button class="btn primary" id="shelfAdd">Buka file</button></div>`;
+  const g = $('#shelfGrid'); g.className = 'shelf-grid view-' + view;
+  const menu = b => `<button class="menu" data-menu="${b.id}" aria-label="Pilihan untuk ${esc(b.title)}">${SVG.dots}</button>`;
+  if (!list.length) { g.innerHTML = `<div class="empty" style="grid-column:1/-1">${SVG.book}<span>Rak masih kosong.</span><button class="btn primary" id="shelfAdd">Buka file</button></div>`; return; }
+  if (view === 'list') g.innerHTML = list.map(b => `<div class="lrow"><button class="lmain" data-open="${b.id}">${coverHtml(b)}<span class="linfo"><b>${esc(b.title)}</b><small>${FMT[b.type] || ''} · ${fmtSize(b.size)}${posText(b) ? ' · ' + esc(posText(b)) : ''}</small><span class="pbar"><i style="width:${bookPct(b)}%"></i></span></span></button>${menu(b)}</div>`).join('');
+  else if (view === 'compact') g.innerHTML = list.map(b => `<div class="book"><button class="book" data-open="${b.id}" style="width:100%" aria-label="${esc(b.title)}">${coverHtml(b)}</button>${menu(b)}</div>`).join('');
+  else g.innerHTML = list.map(b => `<div class="book"><button class="book" data-open="${b.id}" style="width:100%">${coverHtml(b)}<span class="t">${esc(b.title)}</span><span class="pbar"><i style="width:${bookPct(b)}%"></i></span></button>${menu(b)}</div>`).join('');
 }
 onShow.shelf = renderShelf;
+$$('.view-seg [data-view]').forEach(b => b.onclick = () => { Settings.set('shelfView', b.dataset.view); renderShelf(); });
+$('#shelfTools').addEventListener('click', e => { if (e.target.closest('#sortBtn')) openSortSheet(); });
+function openSortSheet() {
+  const { by, asc } = shelfSortState();
+  const sub = { name: 'Judul buku', type: 'PDF, EPUB, DOCX…', size: 'Besar file', date: 'Terakhir dibuka' };
+  const sh = openSheet(`<h3>Urutkan buku</h3><div class="sort-grid">${Object.keys(SORTS).map(k => `<button class="sort-opt ${k === by ? 'on' : ''}" data-sort="${k}"><b>${SORTS[k]}${k === by ? ' ✓' : ''}</b><small>${sub[k]}</small></button>`).join('')}</div>
+    <div class="sort-dir"><span>Arah urutan</span><div class="seg"><button data-asc="0" class="${!asc ? 'on' : ''}">${sortLabel(by, false)}</button><button data-asc="1" class="${asc ? 'on' : ''}">${sortLabel(by, true)}</button></div></div>`);
+  sh.onclick = e => {
+    const o = e.target.closest('[data-sort]');
+    if (o) { const k = o.dataset.sort; Settings.set('shelfSort', k); Settings.set('shelfAsc', k === 'name' || k === 'type'); renderShelf(); openSortSheet(); return; }
+    const d = e.target.closest('[data-asc]');
+    if (d) { Settings.set('shelfAsc', d.dataset.asc === '1'); renderShelf(); closeSheet(); }
+  };
+}
 $('#shelfFolders').addEventListener('click', e => {
   const c = e.target.closest('[data-folder]'); if (c) { shelfFolder = c.dataset.folder; renderShelf(); return; }
   if (e.target.closest('#rescan')) rescanFolder(shelfFolder);
 });
-$('#shelfSort').onchange = e => { Settings.set('shelfSort', e.target.value); renderShelf(); };
 $('#shelfGrid').addEventListener('click', e => {
+  const m = e.target.closest('[data-menu]'); if (m) { bookMenu(m.dataset.menu); return; }
   const o = e.target.closest('[data-open]'); if (o) { openBook(o.dataset.open); return; }
   if (e.target.closest('#shelfAdd')) { openImport(); return; }
-  const m = e.target.closest('[data-menu]'); if (m) bookMenu(m.dataset.menu);
 });
+const ICO = {
+  restart: '<svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.3-5.6"/><path d="M4 4v5h5"/></svg>',
+  info: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 8v.5M12 11v5"/></svg>',
+  folder: '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
+  trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>'
+};
 function bookMenu(id) {
   const b = books.find(x => x.id === id); if (!b) return;
-  const sh = openSheet(`<h3>${esc(b.title)}</h3><p class="hint">${FMT[b.type]}${b.folder ? ' · folder ' + esc(b.folder) : ''} · ditambahkan ${fmtDate(b.added)} · ${bookPct(b)}% dibaca</p>
-    <button class="list-btn" data-a="open">${SVG.book}Buka</button>
-    ${b.url ? `<button class="list-btn" data-a="web">${SVG.globe}Buka situs aslinya</button>` : ''}
-    <button class="list-btn" data-a="del" style="color:#E5484D"><svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>Hapus dari rak</button>`);
-  sh.querySelector('[data-a=open]').onclick = () => { closeSheet(); openBook(id); };
-  const w = sh.querySelector('[data-a=web]'); if (w) w.onclick = () => { closeSheet(); stack = ['home', 'browser']; render('home'); webLoad(b.url); };
-  sh.querySelector('[data-a=del]').onclick = async () => {
-    closeSheet();
-    const ok = await confirmDlg({ title: 'Hapus buku ini dari rak?', text: `"${b.title}" akan dihapus dari aplikasi. Highlight dan kosakata tetap ada.`, ok: 'Hapus', danger: true });
-    if (!ok) return;
-    const file = await DB.get('files', id);
-    await DB.del('books', id); await DB.del('files', id); docCache.delete(id);
-    await loadBooks(); renderShelf();
-    toast('Buku dihapus', 'Batalkan', async () => { await DB.put('books', b); if (file) await DB.put('files', file, id); await loadBooks(); renderShelf(); }, 5000);
+  const tags = [FMT[b.type], fmtSize(b.size), b.folder ? b.folder.split('/').pop() : ''].filter(x => x && x !== '—');
+  const started = b.opened && (b.pct || 0) > 0;
+  const sh = openSheet(`<div class="bsheet-head">${coverHtml(b)}<div class="bsheet-info"><b>${esc(b.title)}</b><div class="tags">${tags.map(t => `<span>${esc(t)}</span>`).join('')}</div><div class="prog"><div class="pbar"><i style="width:${bookPct(b)}%"></i></div><span>${bookPct(b)}%</span></div></div></div>
+    <button class="btn primary block big" data-a="open">${SVG.play}${started ? 'Lanjutkan' + (b.posLabel ? ' · ' + esc(b.posLabel.split(' dari ')[0].split(' · ')[0]) : '') : 'Mulai membaca'}</button>
+    <div class="act-grid">
+      <button data-a="restart">${ICO.restart}<span>Dari awal</span></button>
+      <button data-a="info">${ICO.info}<span>Info</span></button>
+      ${b.url ? `<button data-a="web">${SVG.globe}<span>Buka situs</span></button>` : `<button data-a="move">${ICO.folder}<span>Pindah folder</span></button>`}
+      <button data-a="del" class="danger">${ICO.trash}<span>Hapus</span></button>
+    </div>`);
+  sh.classList.add('bsheet');
+  sh.onclick = async e => {
+    const a = e.target.closest('[data-a]'); if (!a) return;
+    const act = a.dataset.a;
+    if (act === 'open') { closeSheet(); openBook(id); }
+    else if (act === 'restart') { closeSheet(); b.sec = 0; b.blk = 0; b.page = 1; b.pct = 0; await DB.put('books', b); openBook(id); }
+    else if (act === 'web') { closeSheet(); stack = ['home', 'browser']; render('home'); webLoad(b.url); }
+    else if (act === 'info') bookInfo(b);
+    else if (act === 'move') moveFolder(b);
+    else if (act === 'del') {
+      closeSheet();
+      const ok = await confirmDlg({ title: 'Hapus buku ini dari rak?', text: `"${b.title}" akan dihapus dari aplikasi. Highlight dan kosakata tetap ada.`, ok: 'Hapus', danger: true });
+      if (!ok) return;
+      const file = await DB.get('files', id);
+      await DB.del('books', id); await DB.del('files', id); docCache.delete(id);
+      await loadBooks(); renderShelf();
+      toast('Buku dihapus', 'Batalkan', async () => { await DB.put('books', b); if (file) await DB.put('files', file, id); await loadBooks(); renderShelf(); }, 5000);
+    }
   };
+}
+function bookInfo(b) {
+  const row = (k, v) => v ? `<div class="set-row"><span class="lbl">${k}</span><span style="color:var(--muted);text-align:right;min-width:0;overflow-wrap:anywhere">${esc(v)}</span></div>` : '';
+  const sh = openSheet(`<h3>${esc(b.title)}</h3><div class="set-group">${row('Jenis', FMT[b.type])}${row('Ukuran', fmtSize(b.size))}${row('Nama file', b.name)}${row('Penulis', b.author)}${row('Folder', b.folder)}${row('Situs', b.url)}${row('Ditambahkan', b.added ? new Date(b.added).toLocaleString('id-ID') : '')}${row('Terakhir dibuka', b.opened ? new Date(b.opened).toLocaleString('id-ID') : 'Belum pernah')}${row('Posisi', b.posLabel)}${row('Progres', bookPct(b) + '%')}</div><button class="btn block" id="infoBack">Kembali</button>`);
+  sh.querySelector('#infoBack').onclick = () => bookMenu(b.id);
+}
+function moveFolder(b) {
+  const names = [...new Set(books.map(topFolder).filter(Boolean))].sort();
+  const cur0 = topFolder(b);
+  const sh = openSheet(`<h3>Pindah ke folder</h3>
+    ${names.map(n => `<button class="list-btn ${n === cur0 ? 'on' : ''}" data-f="${esc(n)}">${ICO.folder}${esc(n)}</button>`).join('')}
+    <button class="list-btn ${!cur0 ? 'on' : ''}" data-f="">${SVG.book}Tanpa folder</button>
+    <div style="display:flex;gap:8px;margin-top:10px"><label for="newF" class="sr">Folder baru</label><input id="newF" class="input" style="flex:1" placeholder="Nama folder baru"><button class="btn primary" id="newFgo">Buat</button></div>`);
+  const go = async name => { b.folder = name; await DB.put('books', b); await loadBooks(); closeSheet(); renderShelf(); toast(name ? `Dipindah ke folder ${name}` : 'Dikeluarkan dari folder'); };
+  sh.querySelectorAll('[data-f]').forEach(x => x.onclick = () => go(x.dataset.f));
+  sh.querySelector('#newFgo').onclick = () => { const v = sh.querySelector('#newF').value.trim().replace(/\//g, '-'); if (v) go(v); };
 }
 
 /* ===================== impor file & folder ===================== */
@@ -337,10 +409,37 @@ async function getDoc(b) {
   else { const buf = await f.arrayBuffer(); doc = await Parsers.parseBuf(buf, b.type, b.title, { per: pdfPer() }); }
   docCache.set(b.id, doc); return doc;
 }
+/* jenis huruf bacaan & tema baca */
+const FONTS = {
+  literata: { n: 'Literata', f: "'Literata', Georgia, serif" },
+  lora: { n: 'Lora', f: "'Lora', Georgia, serif", g: 'Lora:ital,wght@0,400;0,600;1,400' },
+  merriweather: { n: 'Merriweather', f: "'Merriweather', Georgia, serif", g: 'Merriweather:ital,wght@0,400;0,700;1,400' },
+  sourceserif: { n: 'Source Serif', f: "'Source Serif 4', Georgia, serif", g: 'Source+Serif+4:ital,wght@0,400;0,600;1,400' },
+  inter: { n: 'Inter', f: "Inter, system-ui, sans-serif" },
+  atkinson: { n: 'Atkinson', f: "'Atkinson Hyperlegible', system-ui, sans-serif", g: 'Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400' }
+};
+const PAPERS = [['theme', 'Ikut tema'], ['putih', 'Kertas'], ['krem', 'Krem'], ['sepia', 'Sepia'], ['abu', 'Abu lembut'], ['malam', 'Malam pekat']];
+const PAPER_COL = { putih: ['#FFFFFF', '#1D1D1F'], krem: ['#FBF5E9', '#2B2620'], sepia: ['#F1E4C9', '#3B2F20'], abu: ['#3A3D44', '#E2E2E2'], malam: ['#000000', '#B9B9B9'] };
+const fontKey = () => { const k = Settings.get('rfont'); return FONTS[k] ? k : k === 'sans' ? 'inter' : 'literata'; };
+const fontsLoaded = {};
+function loadFont(k) {
+  const g = FONTS[k] && FONTS[k].g; if (!g || fontsLoaded[k]) return; fontsLoaded[k] = 1;
+  const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = `https://fonts.googleapis.com/css2?family=${g}&display=swap`; document.head.appendChild(l);
+}
+function fontPicker() {
+  const cur0 = fontKey(); Object.keys(FONTS).forEach(loadFont);
+  return `<div class="font-grid">${Object.entries(FONTS).map(([k, v]) => `<button data-k="rfont" data-v="${k}" class="font-opt ${k === cur0 ? 'on' : ''}"><span style="font-family:${v.f.replace(/"/g, '&quot;')}">Aa Bb</span><small>${v.n}</small></button>`).join('')}</div>`;
+}
+function paperPicker() {
+  const cur0 = Settings.get('paper') || 'theme';
+  return `<div class="paper-grid">${PAPERS.map(([k, n]) => { const c = PAPER_COL[k]; return `<button data-k="paper" data-v="${k}" class="paper-opt ${k === cur0 ? 'on' : ''}"><span style="${c ? `background:${c[0]};color:${c[1]}` : 'background:var(--card-solid);color:var(--text)'}">Aa</span><small>${n}</small></button>`; }).join('')}</div>`;
+}
 function applyReaderVars() {
   const r = document.documentElement.style;
   r.setProperty('--rsize', Settings.get('rsize') + 'px');
-  r.setProperty('--rfont', Settings.get('rfont') === 'sans' ? "Inter, system-ui, sans-serif" : "'Literata', Georgia, serif");
+  loadFont(fontKey());
+  r.setProperty('--rfont', FONTS[fontKey()].f);
+  document.body.classList.toggle('ereader', !!Settings.get('ereader'));
   r.setProperty('--rlh', Settings.get('rlh'));
   Themes.applyPaper();
 }
@@ -379,9 +478,21 @@ function ensureRv() {
     onSectionDone: sec => { if (book && sec >= (book.maxSec || 0)) { book.maxSec = sec + 1; addPoints(1); } },
     onEnd: () => { Themes.confetti(); Themes.tone('win'); toast('Selamat! Kamu sudah sampai di akhir buku.'); addPoints(3); },
     onLink: u => { stack = ['home', 'browser']; render('reader'); webLoad(u); },
+    onMiddleTap: () => rdBars(!!$('#s-reader').classList.contains('bars-off')),
+    barsHidden: () => $('#s-reader').classList.contains('bars-off'),
     onTranslated: () => {}
   });
 }
+/* mode e-reader: bilah atas & bawah sembunyi sendiri, ketuk tengah atau pil untuk memunculkan */
+let rdBarT = null;
+function rdBars(show) {
+  const sc = $('#s-reader'); clearTimeout(rdBarT);
+  if (!document.body.classList.contains('ereader')) { sc.classList.remove('bars-off'); return; }
+  sc.classList.toggle('bars-off', !show);
+  if (show) rdBarT = setTimeout(() => { if (cur() === 'reader' && !document.querySelector('.sheet.open, .sheet-wrap:not([hidden])')) sc.classList.add('bars-off'); }, 3500);
+}
+$('#rdPill').onclick = () => rdBars(true);
+['#s-reader .reader-bar', '#s-reader .reader-foot'].forEach(q => $(q).addEventListener('pointerdown', () => rdBars(true)));
 async function openBook(id) {
   const b = books.find(x => x.id === id) || await DB.get('books', id);
   if (!b) return;
@@ -391,7 +502,7 @@ async function openBook(id) {
   statusSet('#rdStatus', 'Membuka buku…', 'load');
   rv.inner.innerHTML = '';
   if (cur() !== 'reader') show('reader');
-  applyReaderVars(); setLangButtons(); rv.setMarkMode(false); $('#rdMark').classList.remove('on');
+  applyReaderVars(); setLangButtons(); rv.setMarkMode(false); $('#rdMark').classList.remove('on'); rdBars(true);
   try {
     const doc = await getDoc(b);
     // PDF: posisi disimpan sebagai nomor halaman, jadi tetap benar di mode per halaman maupun gulir terus
@@ -421,7 +532,7 @@ function readerProgress(sec, blk, frac) {
   book.posLabel = (rv.doc.isPdf ? `Hal. ${pg} dari ${rv.doc.pages}` : `${t.slice(0, 40)}${n > 1 ? ` · ${sec + 1}/${n}` : ''}`);
   $('#rdSub').textContent = book.posLabel;
   $('#rdPct').textContent = Math.round(book.pct * 100) + '%';
-  $('#rdBar').style.width = book.pct * 100 + '%';
+  if (!scrubbing) { $('#rdSlider').value = Math.round(book.pct * 1000); $('#rdSlider').style.setProperty('--v', book.pct * 100 + '%'); }
   $('#rdLeft').textContent = rv.doc.isPdf ? `hal. ${pg}/${rv.doc.pages}` : `bagian ${sec + 1}/${n}`;
   $('#rdOcr').hidden = !(window.JBNative && rv.blocks.some(x => x.t === 'pdfimg' || x.t === 'img'));
   if ($('#rdOcr').hidden && ocrAuto) setOcrAuto(false);
@@ -433,6 +544,42 @@ function readerProgress(sec, blk, frac) {
   const sp = $('#rdSide .sidepct'); if (sp) sp.textContent = bookPct(book) + '% dibaca';
 }
 onHide.reader = () => { if (window.JBNative) { clearTimeout(ocrT); JBNative.clearOverlay(); } if (rv) { rv.stopSpeak(); rv.clearWord(); } if (book) DB.put('books', book).then(loadBooks); };
+/* bilah halaman yang bisa digeser */
+let scrubbing = false;
+function scrubTarget(v) {
+  const d = rv.doc, f = v / 1000;
+  if (d.isPdf) { const page = Math.max(1, Math.min(d.pages, 1 + Math.round(f * (d.pages - 1)))); return { page, label: `Hal. ${page}`, sub: `dari ${d.pages}` }; }
+  const n = d.sections.length; const pos = Math.min(n - 0.0001, f * n); const sec = Math.floor(pos);
+  return { sec, within: pos - sec, label: (d.sections[sec].title || `Bagian ${sec + 1}`).slice(0, 28), sub: `${Math.round(f * 100)}%` };
+}
+const slider = $('#rdSlider'), bubble = $('#rdBubble');
+slider.addEventListener('input', () => {
+  if (!rv || !rv.doc) return;
+  scrubbing = true;
+  slider.style.setProperty('--v', slider.value / 10 + '%');
+  const t = scrubTarget(+slider.value);
+  bubble.innerHTML = `<b>${esc(t.label)}</b><small>${esc(t.sub)}</small>`;
+  bubble.hidden = false;
+  bubble.style.left = `calc(${slider.value / 10}% + ${(0.5 - slider.value / 1000) * 24}px)`;
+});
+slider.addEventListener('change', async () => {
+  bubble.hidden = true;
+  if (!rv || !rv.doc) { scrubbing = false; return; }
+  const t = scrubTarget(+slider.value), d = rv.doc;
+  try {
+    if (d.isPdf) {
+      const sec = Math.floor((t.page - 1) / d.per);
+      if (sec !== rv.sec) await rv.go(sec, 0);
+      const el = d.per > 1 ? rv.pageEl(t.page) : null;
+      rv.area.scrollTop = el ? el.offsetTop - 6 : 0;
+    } else {
+      if (t.sec !== rv.sec) await rv.go(t.sec, 0);
+      const i = Math.floor(t.within * rv.blocks.length);
+      rv.scrollToBlock(t.within > 0.03 ? i : 0, false);
+    }
+  } finally { scrubbing = false; setTimeout(() => rv._progress(), 80); }
+});
+['pointerup', 'touchend', 'pointercancel'].forEach(ev => slider.addEventListener(ev, () => { setTimeout(() => { bubble.hidden = true; }, 50); }));
 $('#rdPrev').onclick = () => rv && rv.prev();
 $('#rdNext').onclick = () => rv && rv.next();
 $('#rdSpeak').onclick = () => { if (!rv) return; rv.speaking ? rv.stopSpeak() : rv.speak(); };
@@ -442,7 +589,6 @@ $('#rdMark').onclick = () => {
 };
 $('#rdToc').onclick = () => openToc();
 $('#btnAa').onclick = () => openTextSettings(rv);
-$('#webAa').onclick = () => openTextSettings(wv);
 document.addEventListener('keydown', e => {
   if (cur() !== 'reader' || anyOverlay() || e.target.closest('input,textarea,select')) return;
   if (e.key === 'ArrowRight' || e.key === 'PageDown') { e.preventDefault(); rv.next(); }
@@ -471,13 +617,9 @@ function openTextSettings(view) {
   const sh = openSheet(`<h3>Tampilan teks</h3>
     <div class="set-row"><span class="lbl">Ukuran huruf <small id="szLbl">${cs.rsize}px</small></span></div>
     <input type="range" min="10" max="28" step="1" value="${cs.rsize}" id="szRange" aria-label="Ukuran huruf">
-    <div class="set-row"><span class="lbl">Jenis huruf</span><div class="opts">${o('rfont', 'serif', 'Serif')}${o('rfont', 'sans', 'Sans')}</div></div>
+    <div class="set-row"><span class="lbl">Jenis huruf</span></div>${fontPicker()}
     <div class="set-row"><span class="lbl">Jarak baris</span><div class="opts">${o('rlh', 1.45, 'Rapat')}${o('rlh', 1.65, 'Normal')}${o('rlh', 1.9, 'Lega')}</div></div>
-    <div class="set-row"><span class="lbl">Warna kertas</span><div class="opts paper-opts">
-      <button data-k="paper" data-v="theme" class="${cs.paper === 'theme' ? 'on' : ''}" style="background:var(--card-solid);color:var(--text)" aria-label="Ikut tema">T</button>
-      <button data-k="paper" data-v="putih" class="${cs.paper === 'putih' ? 'on' : ''}" style="background:#fff;color:#111" aria-label="Putih">A</button>
-      <button data-k="paper" data-v="sepia" class="${cs.paper === 'sepia' ? 'on' : ''}" style="background:#F4ECD8;color:#3B2F20" aria-label="Sepia">A</button>
-      <button data-k="paper" data-v="malam" class="${cs.paper === 'malam' ? 'on' : ''}" style="background:#121212;color:#eee" aria-label="Malam">A</button></div></div>
+    <div class="set-row"><span class="lbl">Tema baca</span></div>${paperPicker()}
     ${view === rv && rv && rv.doc && rv.doc.isPdf ? `<div class="set-row"><span class="lbl">Halaman PDF</span><div class="opts">${o('pdfMode', 'page', 'Per halaman')}${o('pdfMode', 'scroll', 'Gulir terus')}</div></div>` : ''}
     <div class="set-row"><span class="lbl">Terjemahan<small>Ambil ulang terjemahan yang belum selesai</small></span><button class="btn" id="retryTr">Coba lagi</button></div>`);
   const r = sh.querySelector('#szRange');
@@ -485,6 +627,7 @@ function openTextSettings(view) {
   sh.querySelectorAll('[data-k]').forEach(b => b.onclick = () => {
     const k = b.dataset.k, v = isNaN(+b.dataset.v) ? b.dataset.v : +b.dataset.v;
     Settings.set(k, v); sh.querySelectorAll(`[data-k="${k}"]`).forEach(x => x.classList.toggle('on', x === b));
+    if (k === 'paper' && window.JBNative) JBNative.setBarColor(getComputedStyle(document.documentElement).getPropertyValue('--bg1').trim() || '#141A33', true);
     if (k === 'pdfMode') { closeSheet(); if (book) { DB.put('books', book).then(() => openBook(book.id)); } return; }
     applyReaderVars(); view && view.relayout();
   });
@@ -581,7 +724,11 @@ const SITES = [
   { t: 'Smithsonian', u: 'https://www.smithsonianmag.com/', d: 'smithsonianmag.com' },
   { t: 'Project Gutenberg', u: 'https://www.gutenberg.org/ebooks/search/?sort_order=downloads', d: 'buku gratis' }
 ];
-const webMode = () => Settings.get('webMode') || 'asli';
+const webMode = () => 'asli'; // browser selalu menampilkan situs seperti aslinya
+function setBrowserStart(on) {
+  $('#s-browser').classList.toggle('start', on);
+  if (cur() === 'browser') { $('#tabbar').hidden = !on; document.body.classList.toggle('reading', !on); }
+}
 function setModeButtons() { const p = web.cur; const m = p && webMode() === 'asli' && !p.html && p.shell ? 'baca' : webMode(); $$('[data-wmode]').forEach(b => b.classList.toggle('on', b.dataset.wmode === m)); }
 function ensureWv() {
   if (wv) return;
@@ -597,13 +744,17 @@ function ensureWv() {
 function showPane(which) { $('#webArea').hidden = which !== 'baca'; $('#webFrameWrap').hidden = which !== 'asli'; }
 function webStart() {
   ensureWv(); stopFrame(); showPane('baca');
-  wv.doc = null; wv.blocks = []; wv.els = []; wv.gen++;
+  wv.doc = null; wv.blocks = []; wv.els = []; wv.gen++; web.cur = null;
   statusSet('#webStatus', '', 'done');
+  setBrowserStart(true);
   const hist = Settings.get('webHist') || [];
-  wv.inner.innerHTML = `<div class="web-start"><p style="margin:0;color:var(--ink2);font-size:14px;line-height:1.5">Ketik alamat situs berbahasa Inggris atau kata pencarian. <b>Asli</b> menampilkan situs seperti aslinya, <b>Baca</b> hanya isi artikelnya. Keduanya langsung diterjemahkan.</p>
+  wv.inner.innerHTML = `<div class="web-start"><h2 class="web-title">Browser</h2>
+    <form id="webStartForm" class="start-form" autocomplete="off"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><label for="webStartUrl" class="sr">Alamat situs atau kata pencarian</label><input id="webStartUrl" type="text" inputmode="url" enterkeyhint="go" placeholder="Ketik alamat situs atau cari…" spellcheck="false" autocapitalize="off"></form>
+    <p class="start-hint">Situs dibuka seperti aslinya dan langsung diterjemahkan.</p>
     ${hist.length ? `<h3>Terakhir dibuka</h3><div class="site-list">${hist.slice(0, 6).map(h => `<button class="site" data-url="${esc(h.u)}"><b>${esc(h.t || h.u)}</b><small>${esc(host(h.u))}</small></button>`).join('')}</div>` : ''}
     <h3>Coba situs ini</h3><div class="site-list">${SITES.map(s => `<button class="site" data-url="${esc(s.u)}"><b>${esc(s.t)}</b><small>${esc(s.d)}</small></button>`).join('')}</div></div>`;
   $('#webUrl').value = '';
+  $('#webStartForm').onsubmit = e => { e.preventDefault(); const v = $('#webStartUrl').value; if (v.trim()) webLoad(v); };
   updWebBtns();
 }
 function host(u) { try { return new URL(u).hostname.replace(/^www\./, ''); } catch (e) { return u; } }
@@ -834,10 +985,11 @@ async function webLoad(raw, push = true) {
     const h = (Settings.get('webHist') || []).filter(x => x.u !== url); h.unshift({ u: url, t: host(url), at: Date.now() }); Settings.set('webHist', h.slice(0, 30));
     if (cur() !== 'browser') { stack = ['home', 'browser']; render(cur()); }
     if (!web.cur) webStart();
-    $('#webUrl').value = url;
+    $('#webUrl').value = url; const su = $('#webStartUrl'); if (su) { su.value = ''; su.blur(); }
     return;
   }
   if (cur() !== 'browser') { stack = ['home', 'browser']; render(cur()); }
+  setBrowserStart(false);
   $('#webUrl').value = url.startsWith('https://html.duckduckgo.com') ? decodeURIComponent(url.split('q=')[1] || '') : url;
   $('#webUrl').blur();
   wv.stopSpeak(); frameSpeakStop(); wv.gen++; if (fst) fst.gen++;
@@ -912,7 +1064,6 @@ $('#webSpeak').onclick = () => {
   if (asliActive()) { fsp ? frameSpeakStop() : frameSpeak(); return; }
   if (!wv.doc) return; wv.speaking ? wv.stopSpeak() : wv.speak();
 };
-$('#webSiteView').onclick = () => { const u = web.cur ? web.cur.url : normUrl($('#webUrl').value || ''); if (!u) { toast('Ketik alamat situs dulu'); return; } openSiteView(u); };
 $('#webSave').onclick = async () => {
   const p = web.cur; if (!p) return;
   if (books.find(b => b.url === p.url)) { toast('Halaman ini sudah ada di rak'); return; }
@@ -1058,9 +1209,11 @@ function renderSettings() {
       <div class="set-row"><span class="lbl">Kurangi gerakan<small>Matikan animasi latar dan efek</small></span>${sw('calm')}</div>
     </div>
     <div class="set-h">Membaca</div><div class="set-group">
-      <div class="set-row"><span class="lbl">Bahasa tampilan<small>Teks Inggris langsung diganti terjemahannya</small></span><div class="opts">${o('lang', 'id', 'Indonesia')}${o('lang', 'en', 'Asli')}</div></div>
+      <div class="set-row"><span class="lbl">Bahasa tujuan<small>Teks & gambar ditampilkan dalam bahasa ini</small></span><div class="opts">${o('lang', 'id', 'Indonesia')}${o('lang', 'en', 'Inggris')}</div></div>
       <div class="set-row"><span class="lbl">Ukuran huruf <small id="sSz">${s.rsize}px</small></span><input type="range" min="10" max="28" value="${s.rsize}" id="sRange" style="max-width:170px" aria-label="Ukuran huruf"></div>
-      <div class="set-row"><span class="lbl">Jenis huruf</span><div class="opts">${o('rfont', 'serif', 'Serif')}${o('rfont', 'sans', 'Sans')}</div></div>
+      <div class="set-row"><span class="lbl">Jenis huruf bacaan</span></div>${fontPicker()}
+      <div class="set-row"><span class="lbl">Tema baca<small>Warna halaman saat membaca, ala e-reader</small></span></div>${paperPicker()}
+      <div class="set-row"><span class="lbl">Mode e-reader<small>Tanpa animasi, balik per layar, bilah sembunyi otomatis</small></span>${sw('ereader')}</div>
       <div class="set-row"><span class="lbl">Kecepatan baca keras <small id="sRate">${s.rate}×</small></span><input type="range" min="0.6" max="1.6" step="0.1" value="${s.rate}" id="rRange" style="max-width:170px" aria-label="Kecepatan baca keras"></div>
     </div>
     <div class="set-h">Suara</div><div class="set-group">
@@ -1079,12 +1232,12 @@ $('#settingsBody').addEventListener('click', async e => {
   if (k) {
     const v = k.dataset.v; Settings.set(k.dataset.k, isNaN(+v) ? v : +v);
     if (k.dataset.k === 'mode') Themes.apply(Settings.get('theme'), { force: true });
-    if (k.dataset.k === 'rfont') applyReaderVars();
+    if (['rfont', 'paper'].includes(k.dataset.k)) applyReaderVars();
     if (k.dataset.k === 'lang') setLangButtons();
     renderSettings(); return;
   }
   const s = e.target.closest('[data-sw]');
-  if (s) { const key = s.dataset.sw; Settings.set(key, !Settings.get(key)); if (key === 'calm') Themes.apply(Settings.get('theme'), { force: true }); renderSettings(); return; }
+  if (s) { const key = s.dataset.sw; Settings.set(key, !Settings.get(key)); if (key === 'calm') Themes.apply(Settings.get('theme'), { force: true }); if (key === 'ereader') applyReaderVars(); renderSettings(); return; }
   if (e.target.closest('#goThemes')) { show('themes'); return; }
   if (e.target.closest('#sExport')) { $('#vocabExport').click(); return; }
   if (e.target.closest('#sClear')) {

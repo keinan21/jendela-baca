@@ -35,6 +35,32 @@ class SiteActivity : Activity() {
     private lateinit var ocrBtn: ImageView
     private var auto = false
     private val autoRun = Runnable { if (auto) translateImages(true) }
+    private lateinit var top: LinearLayout
+    private lateinit var tab: View
+    private var barShown = true
+    private val hideRun = Runnable { hideBar() }
+
+    /** Bilah atas melayang di atas halaman dan sembunyi sendiri supaya situs tampil penuh. */
+    private fun showBar(stay: Boolean = false) {
+        main.removeCallbacks(hideRun)
+        if (!barShown) {
+            barShown = true
+            top.animate().translationY(0f).setDuration(160).start()
+            tab.animate().alpha(0f).setDuration(120).withEndAction { if (barShown) tab.visibility = View.GONE }.start()
+        }
+        if (!stay) main.postDelayed(hideRun, 2500)
+    }
+    private fun hideBar() {
+        main.removeCallbacks(hideRun)
+        if (!barShown || url.hasFocus() || progress.visibility == View.VISIBLE) { if (barShown && !url.hasFocus()) main.postDelayed(hideRun, 1200); return }
+        barShown = false
+        top.animate().translationY(-top.height.toFloat()).setDuration(180).start()
+        tab.alpha = 0f; tab.visibility = View.VISIBLE; tab.animate().alpha(1f).setDuration(180).start()
+    }
+    private fun scrolled(dy: Int) {
+        if (dy > 6 && barShown) hideBar()
+        else if (dy < -10 && !barShown) showBar()
+    }
 
     private fun paintOcrBtn() {
         ocrBtn.background = GradientDrawable().apply { setColor(if (auto) ACCENT else CARD); cornerRadius = dp(12f); if (!auto) setStroke(dp(2f).toInt(), ACCENT) }
@@ -77,7 +103,8 @@ class SiteActivity : Activity() {
         script = assets.open("jb-translate.js").bufferedReader().use { it.readText() }
         window.statusBarColor = BG; window.navigationBarColor = BG
 
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(BG) }
+        val root = FrameLayout(this).apply { setBackgroundColor(BG) }
+        top = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(BG); elevation = dp(4f) }
         val bar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             val p = dp(8f).toInt(); setPadding(p, p, p, p)
@@ -94,6 +121,7 @@ class SiteActivity : Activity() {
             background = GradientDrawable().apply { setColor(CARD); cornerRadius = dp(12f) }
             setOnEditorActionListener { _, a, e -> if (a == EditorInfo.IME_ACTION_GO || e?.keyCode == KeyEvent.KEYCODE_ENTER) { go(text.toString()); true } else false }
             setSelectAllOnFocus(true)
+            setOnFocusChangeListener { _, f -> if (f) showBar(true) else main.postDelayed(hideRun, 2500) }
         }
         add(url, 0, 1f)
         langBtn = chip(if (lang == "id") "ID" else "EN", true) { toggleLang() }
@@ -109,17 +137,27 @@ class SiteActivity : Activity() {
         paintOcrBtn()
         add(ocrBtn, dp(48f).toInt())
         val lpLast = bar.getChildAt(bar.childCount - 1).layoutParams as LinearLayout.LayoutParams; lpLast.marginEnd = 0
-        root.addView(bar)
+        bar.setOnTouchListener { _, _ -> showBar(); false }
+        top.addView(bar)
 
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; progressTintList = android.content.res.ColorStateList.valueOf(ACCENT) }
-        root.addView(progress, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3f).toInt()))
+        top.addView(progress, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3f).toInt()))
 
         val frame = FrameLayout(this)
         web = WebView(this)
         overlay = FrameLayout(this).apply { visibility = View.GONE }
         frame.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         frame.addView(overlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        root.addView(frame, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(frame, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        root.addView(top, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP))
+        // pil kecil di atas untuk memunculkan bilah lagi
+        tab = FrameLayout(this).apply {
+            visibility = View.GONE; contentDescription = "Tampilkan bilah alamat"; isClickable = true
+            val pill = View(this@SiteActivity).apply { background = GradientDrawable().apply { setColor(Color.argb(170, 20, 26, 51)); cornerRadius = dp(8f); setStroke(dp(1f).toInt(), Color.argb(120, 242, 181, 68)) } }
+            addView(pill, FrameLayout.LayoutParams(dp(56f).toInt(), dp(8f).toInt(), Gravity.CENTER))
+            setOnClickListener { showBar() }
+        }
+        root.addView(tab, FrameLayout.LayoutParams(dp(96f).toInt(), dp(28f).toInt(), Gravity.TOP or Gravity.CENTER_HORIZONTAL))
         setContentView(root)
 
         speaker = Speaker(this) { _, _ -> }
@@ -144,9 +182,9 @@ class SiteActivity : Activity() {
                 try { startActivity(Intent(Intent.ACTION_VIEW, req.url)) } catch (_: Exception) {}
                 return true
             }
-            override fun onPageStarted(view: WebView, u: String, favicon: android.graphics.Bitmap?) { url.setText(u); ocr.clear(); main.removeCallbacks(autoRun) }
+            override fun onPageStarted(view: WebView, u: String, favicon: android.graphics.Bitmap?) { url.setText(u); ocr.clear(); main.removeCallbacks(autoRun); showBar() }
             override fun onPageFinished(view: WebView, u: String) {
-                url.setText(u)
+                url.setText(u); if (barShown) { main.removeCallbacks(hideRun); main.postDelayed(hideRun, 2500) }
                 view.evaluateJavascript("window.__jbLang=" + JSONObject.quote(lang) + ";", null)
                 view.evaluateJavascript(start, null)
             }
@@ -154,7 +192,7 @@ class SiteActivity : Activity() {
         web.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(view: WebView, p: Int) { progress.progress = p; progress.visibility = if (p >= 100) View.INVISIBLE else View.VISIBLE }
         }
-        web.setOnScrollChangeListener { _, _, _, _, _ -> pageChanged() }
+        web.setOnScrollChangeListener { _, _, y, _, oy -> pageChanged(); scrolled(y - oy) }
         go(intent.getStringExtra("url") ?: "https://en.wikipedia.org")
     }
 
@@ -200,6 +238,7 @@ class SiteActivity : Activity() {
     override fun onBackPressed() {
         when {
             ocr.showing -> ocr.clear()
+            url.hasFocus() -> { url.clearFocus(); (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(url.windowToken, 0) }
             web.canGoBack() -> web.goBack()
             else -> finish()
         }
@@ -219,6 +258,7 @@ class SiteActivity : Activity() {
             }
         }
         @JavascriptInterface fun pageChanged() { main.post { this@SiteActivity.pageChanged() } }
+        @JavascriptInterface fun onScroll(dy: Int) { main.post { scrolled(dy) } }
         @JavascriptInterface fun lookup(word: String, ctx: String, shown: String, title: String) {
             main.post { WordBook.lookupAndShow(this@SiteActivity, word, ctx, shown, title, speaker) }
         }
