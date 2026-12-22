@@ -1,5 +1,5 @@
 /* Jendela Baca — aplikasi utama */
-const VERSION = 9, VERSION_DATE = '22 Des 2026';
+const VERSION = 10, VERSION_DATE = '22 Des 2026';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -442,6 +442,11 @@ function fontPicker() {
   const cur0 = fontKey(); Object.keys(FONTS).forEach(loadFont);
   return `<div class="font-grid">${Object.entries(FONTS).map(([k, v]) => `<button data-k="rfont" data-v="${k}" class="font-opt ${k === cur0 ? 'on' : ''}"><span style="font-family:${v.f.replace(/"/g, '&quot;')}">Aa Bb</span><small>${v.n}</small></button>`).join('')}</div>`;
 }
+const ALIGN_SVG = { left: '<path d="M2 4h20M2 9h13M2 14h20M2 19h11"/>', center: '<path d="M2 4h20M5.5 9h13M2 14h20M6.5 19h11"/>', justify: '<path d="M2 4h20M2 9h20M2 14h20M2 19h12"/>' };
+function alignPicker() {
+  const cur0 = Settings.get('ralign') || 'left';
+  return `<div class="align-seg">${[['left', 'Kiri'], ['center', 'Tengah'], ['justify', 'Rata kiri-kanan']].map(([k, n]) => `<button data-k="ralign" data-v="${k}" class="${k === cur0 ? 'on' : ''}" aria-label="Rata ${n}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">${ALIGN_SVG[k]}</svg><small>${n}</small></button>`).join('')}</div>`;
+}
 function paperPicker() {
   const cur0 = Settings.get('paper') || 'theme';
   return `<div class="paper-grid">${PAPERS.map(([k, n]) => { const c = PAPER_COL[k]; return `<button data-k="paper" data-v="${k}" class="paper-opt ${k === cur0 ? 'on' : ''}"><span style="${c ? `background:${c[0]};color:${c[1]}` : 'background:var(--card-solid);color:var(--text)'}">Aa</span><small>${n}</small></button>`; }).join('')}</div>`;
@@ -453,6 +458,8 @@ function applyReaderVars() {
   r.setProperty('--rfont', FONTS[fontKey()].f);
   document.body.classList.toggle('ereader', !!Settings.get('ereader'));
   r.setProperty('--rlh', Settings.get('rlh'));
+  const al = ['left', 'center', 'justify'].includes(Settings.get('ralign')) ? Settings.get('ralign') : 'left';
+  r.setProperty('--ralign', al); document.body.dataset.ralign = al;
   Themes.applyPaper();
 }
 function setLangButtons() { $$('.seg [data-lang]').forEach(b => b.classList.toggle('on', b.dataset.lang === lang())); }
@@ -630,6 +637,7 @@ function openTextSettings(view) {
     <div class="set-row"><span class="lbl">Ukuran huruf <small id="szLbl">${cs.rsize}px</small></span></div>
     <input type="range" min="10" max="28" step="1" value="${cs.rsize}" id="szRange" aria-label="Ukuran huruf">
     <div class="set-row"><span class="lbl">Jenis huruf</span></div>${fontPicker()}
+    <div class="set-row"><span class="lbl">Rata teks</span></div>${alignPicker()}
     <div class="set-row"><span class="lbl">Jarak baris</span><div class="opts">${o('rlh', 1.45, 'Rapat')}${o('rlh', 1.65, 'Normal')}${o('rlh', 1.9, 'Lega')}</div></div>
     <div class="set-row"><span class="lbl">Tema baca</span></div>${paperPicker()}
     ${view === rv && rv && rv.doc && rv.doc.isPdf ? `<div class="set-row"><span class="lbl">Halaman PDF</span><div class="opts">${o('pdfMode', 'page', 'Per halaman')}${o('pdfMode', 'scroll', 'Gulir terus')}</div></div>` : ''}
@@ -1224,6 +1232,7 @@ function renderSettings() {
       <div class="set-row"><span class="lbl">Bahasa tujuan<small>Teks & gambar ditampilkan dalam bahasa ini</small></span><div class="opts">${o('lang', 'id', 'Indonesia')}${o('lang', 'en', 'Inggris')}</div></div>
       <div class="set-row"><span class="lbl">Ukuran huruf <small id="sSz">${s.rsize}px</small></span><input type="range" min="10" max="28" value="${s.rsize}" id="sRange" style="max-width:170px" aria-label="Ukuran huruf"></div>
       <div class="set-row"><span class="lbl">Jenis huruf bacaan</span></div>${fontPicker()}
+      <div class="set-row"><span class="lbl">Rata teks<small>Kiri, tengah, atau rata kiri-kanan seperti buku</small></span></div>${alignPicker()}
       <div class="set-row"><span class="lbl">Tema baca<small>Warna halaman saat membaca, ala e-reader</small></span></div>${paperPicker()}
       <div class="set-row"><span class="lbl">Mode e-reader<small>Tanpa animasi, balik per layar, bilah sembunyi otomatis</small></span>${sw('ereader')}</div>
       <div class="set-row"><span class="lbl">Kecepatan baca keras <small id="sRate">${s.rate}×</small></span><input type="range" min="0.6" max="1.6" step="0.1" value="${s.rate}" id="rRange" style="max-width:170px" aria-label="Kecepatan baca keras"></div>
@@ -1235,7 +1244,6 @@ function renderSettings() {
       <div class="set-row"><span class="lbl">Ekspor kosakata<small>Unduh sebagai file CSV (bisa dibuka di Excel)</small></span><button class="btn" id="sExport">Ekspor</button></div>
       <div class="set-row"><span class="lbl">Hapus cache terjemahan<small>Terjemahan akan diambil ulang saat dibuka</small></span><button class="btn" id="sClear">Hapus</button></div>
     </div>
-    <p class="hint">File yang kamu buka disimpan hanya di perangkat ini. Untuk menerjemahkan, potongan teks dikirim ke layanan terjemahan Google. Situs web diambil lewat layanan pembaca r.jina.ai.</p>
     <div class="version">Jendela Baca · versi ${VERSION} (${VERSION_DATE})</div>`;
 }
 onShow.settings = renderSettings;
@@ -1244,7 +1252,7 @@ $('#settingsBody').addEventListener('click', async e => {
   if (k) {
     const v = k.dataset.v; Settings.set(k.dataset.k, isNaN(+v) ? v : +v);
     if (k.dataset.k === 'mode') Themes.apply(Settings.get('theme'), { force: true });
-    if (['rfont', 'paper'].includes(k.dataset.k)) applyReaderVars();
+    if (['rfont', 'paper', 'ralign'].includes(k.dataset.k)) applyReaderVars();
     if (k.dataset.k === 'lang') setLangButtons();
     renderSettings(); return;
   }

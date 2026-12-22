@@ -486,3 +486,16 @@ body.ereader #s-reader.bars-off .rd-pill{display:block;position:absolute;left:50
 .home-body.tight{gap:8px!important}.home-body.tight .home-col{gap:8px}
 .home-body.tight .stat-card{padding:8px 12px}.home-body.tight .stat-card small{display:none}
 .home-body.tighter .shelf-mini .pbar{display:none}.home-body.tighter .cont small{display:none}.home-body.tighter .big-btn small{display:none}
+/* v10: tombol utama di gaya kartu kayu tetap warna aksen */
+body[data-card="wood"] .big-btn.primary{background:linear-gradient(180deg,color-mix(in srgb,var(--accent) 88%,#fff 12%),var(--accent));color:var(--on);box-shadow:0 5px 0 color-mix(in srgb,var(--accent) 60%,#000 40%)}
+body[data-card="wood"] .big-btn.primary svg{color:var(--on)}
+/* v10: rata teks */
+.rd-inner{text-align:var(--ralign,left)}
+body[data-ralign="justify"] .rd-inner{hyphens:auto;-webkit-hyphens:auto}
+.rd-inner .blk.img,.rd-inner .blk.pdfimg,.rd-inner .blk.pgmark{text-align:center}
+.align-seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:4px 0 12px}
+.align-seg button{min-height:56px;border-radius:12px;border:2px solid var(--line);background:var(--card);color:var(--text);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;cursor:pointer;min-width:0;padding:6px 4px}
+.align-seg svg{width:22px;height:22px}
+.align-seg small{font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.align-seg button.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,var(--card))}
+.align-seg button:active{transform:scale(.96)}
