@@ -44,10 +44,11 @@ class ReaderView {
       if (e.target.closest('summary')) return;
       if (this.eread() && !this.markMode && !e.target.closest('button, a')) {
         const r = this.area.getBoundingClientRect(), x = (e.clientX - r.left) / r.width;
-        if (x < 0.25) { this.prev(); return; }
-        if (x > 0.75) { this.next(); return; }
-        // tengah: munculkan bilah bila sedang sembunyi; kalau sudah tampil, ketuk teks tetap menampilkan teks asli
-        if ((this.o.barsHidden && this.o.barsHidden()) || !e.target.closest('.blk') || e.target.closest('img, .pdfimg')) { this.o.onMiddleTap && this.o.onMiddleTap(); return; }
+        const onText = e.target.closest('.blk') && !e.target.closest('img, .pdfimg, .pgmark');
+        // tepi layar (15%) untuk balik halaman; paragraf di tengah selalu menampilkan teks asli
+        if (x < 0.15) { this.prev(); return; }
+        if (x > 0.85) { this.next(); return; }
+        if (!onText) { this.o.onMiddleTap && this.o.onMiddleTap(); return; }
       }
       const b = e.target.closest('.blk'); if (!b) return;
       const i = +b.dataset.i;

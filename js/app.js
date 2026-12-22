@@ -1,5 +1,5 @@
 /* Jendela Baca — aplikasi utama */
-const VERSION = 10, VERSION_DATE = '22 Des 2026';
+const VERSION = 11, VERSION_DATE = '22 Des 2026';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));

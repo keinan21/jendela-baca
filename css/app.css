@@ -469,8 +469,6 @@ body.ereader #s-reader .reader-inner,body.ereader #s-reader .reader-inner *{tran
 body.ereader #s-reader .reader-area{scroll-behavior:auto}
 body.ereader #s-reader .reader-bar,body.ereader #s-reader .reader-foot,body.ereader #s-reader .status{transition:transform .18s ease,opacity .18s ease}
 body.ereader #s-reader{position:relative}
-body.ereader #s-reader.bars-off .reader-bar{transform:translateY(-110%);opacity:0;pointer-events:none;position:absolute;left:0;right:0;top:0;z-index:5}
-body.ereader #s-reader.bars-off .reader-foot{transform:translateY(110%);opacity:0;pointer-events:none;position:absolute;left:0;right:0;bottom:0;z-index:5}
 body.ereader #s-reader.bars-off .status{display:none}
 body.ereader #s-reader.bars-off .rd-pill{display:block;position:absolute;left:50%;bottom:calc(6px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:6;width:64px;height:28px;border:0;background:transparent;padding:0;cursor:pointer}
 .rd-pill span{display:block;margin:12px auto 0;width:44px;height:5px;border-radius:3px;background:currentColor;opacity:.35}
@@ -499,3 +497,12 @@ body[data-ralign="justify"] .rd-inner{hyphens:auto;-webkit-hyphens:auto}
 .align-seg small{font-size:11.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .align-seg button.on{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,var(--card))}
 .align-seg button:active{transform:scale(.96)}
+
+/* v11: mode e-reader — bilah melayang, halaman tidak bergeser saat bilah muncul/sembunyi */
+body.ereader #s-reader .reader-bar{position:absolute;left:0;right:0;top:0;z-index:5;background:color-mix(in srgb,var(--bg1) 92%,#000 8%);box-shadow:0 2px 10px rgba(0,0,0,.12)}
+body.ereader #s-reader .reader-foot{position:absolute;left:0;right:0;bottom:0;z-index:5;box-shadow:0 -2px 10px rgba(0,0,0,.12)}
+body.ereader #s-reader .status{display:none}
+body.ereader #s-reader .reader-wrap{flex:1;min-height:0}
+body.ereader #s-reader .rd-inner{padding-top:calc(64px + var(--safe-t,0px));padding-bottom:120px}
+body.ereader #s-reader.bars-off .reader-bar{transform:translateY(-110%);opacity:0;pointer-events:none}
+body.ereader #s-reader.bars-off .reader-foot{transform:translateY(110%);opacity:0;pointer-events:none}
