@@ -62,6 +62,19 @@ class SiteActivity : Activity() {
         else if (dy < -10 && !barShown) showBar()
     }
 
+    private var adOn = true
+    private var pageDone = false
+    private lateinit var adBtn: ImageView
+    private fun paintAdBtn() {
+        adBtn.background = GradientDrawable().apply { setColor(if (adOn) ACCENT else CARD); cornerRadius = dp(12f); if (!adOn) setStroke(dp(2f).toInt(), Color.parseColor("#5A6180")) }
+        adBtn.setColorFilter(if (adOn) Color.parseColor("#1A1530") else Color.parseColor("#8E95B5"))
+        adBtn.contentDescription = if (adOn) "Blokir iklan: aktif" else "Blokir iklan: mati"
+    }
+    private fun note(m: String) { Toast.makeText(this, m, Toast.LENGTH_SHORT).show() }
+    private var lastNote = 0L
+    private fun blockedNote(m: String) { val t = System.currentTimeMillis(); if (t - lastNote > 2500) { lastNote = t; main.post { note(m) } } }
+    private fun curHost(): String? = try { Uri.parse(web.url ?: "").host } catch (e: Exception) { null }
+
     private fun paintOcrBtn() {
         ocrBtn.background = GradientDrawable().apply { setColor(if (auto) ACCENT else CARD); cornerRadius = dp(12f); if (!auto) setStroke(dp(2f).toInt(), ACCENT) }
         ocrBtn.setColorFilter(if (auto) Color.parseColor("#1A1530") else ACCENT)
@@ -126,6 +139,18 @@ class SiteActivity : Activity() {
         add(url, 0, 1f)
         langBtn = chip(if (lang == "id") "ID" else "EN", true) { toggleLang() }
         add(langBtn)
+        AdBlock.init(this)
+        adOn = getSharedPreferences("jb", MODE_PRIVATE).getBoolean("adblock", true)
+        adBtn = ImageView(this).apply {
+            setImageResource(R.drawable.ic_shield); scaleType = ImageView.ScaleType.CENTER
+            isClickable = true; isFocusable = true
+            setOnClickListener {
+                adOn = !adOn; getSharedPreferences("jb", MODE_PRIVATE).edit().putBoolean("adblock", adOn).apply()
+                paintAdBtn(); note(if (adOn) "Blokir iklan aktif" else "Blokir iklan dimatikan untuk sementara"); web.reload()
+            }
+        }
+        paintAdBtn()
+        add(adBtn, dp(44f).toInt())
         ocrBtn = ImageView(this).apply {
             setImageResource(R.drawable.ic_translate_image)
             contentDescription = "Terjemahan gambar otomatis"
@@ -168,6 +193,7 @@ class SiteActivity : Activity() {
             loadWithOverviewMode = true; useWideViewPort = true
             builtInZoomControls = true; displayZoomControls = false; setSupportZoom(true)
             mediaPlaybackRequiresUserGesture = true
+            setSupportMultipleWindows(true); javaScriptCanOpenWindowsAutomatically = false
             userAgentString = userAgentString.replace("; wv", "")
         }
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
@@ -175,21 +201,61 @@ class SiteActivity : Activity() {
         val start = "window.__jbLang=" + JSONObject.quote(lang) + ";\n" + script
         val early = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
         if (early) WebViewCompat.addDocumentStartJavaScript(web, "window.__jbLang=window.__jbLang||" + JSONObject.quote(lang) + ";\n" + script, setOf("*"))
+        val cosmetic = "if(!window.JBSite||!JBSite.adOn||JBSite.adOn()){" + AdBlock.COSMETIC + "}"
+        if (early) WebViewCompat.addDocumentStartJavaScript(web, cosmetic, setOf("*"))
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
                 val s = req.url.scheme ?: ""
-                if (s == "http" || s == "https") return false
-                try { startActivity(Intent(Intent.ACTION_VIEW, req.url)) } catch (_: Exception) {}
+                if (s == "http" || s == "https") {
+                    if (!adOn || !req.isForMainFrame) return false
+                    val h = req.url.host; val c = curHost()
+                    if (AdBlock.isAd(h)) { blockedNote("Iklan diblokir"); return true }
+                    if (AdBlock.isShop(h) && !AdBlock.isShop(c)) { blockedNote("Pengalihan ke toko online diblokir"); return true }
+                    // lompat ke situs lain tanpa ketukan (setelah halaman selesai dimuat) = pola iklan pengalihan
+                    if (pageDone && !req.hasGesture() && !req.isRedirect && c != null && AdBlock.site(h) != AdBlock.site(c)) { blockedNote("Pengalihan otomatis diblokir"); return true }
+                    return false
+                }
+                if (s == "mailto" || s == "tel" || s == "sms" || !adOn) { try { startActivity(Intent(Intent.ACTION_VIEW, req.url)) } catch (_: Exception) {}; return true }
+                blockedNote("Membuka aplikasi lain diblokir (iklan)")
                 return true
             }
-            override fun onPageStarted(view: WebView, u: String, favicon: android.graphics.Bitmap?) { url.setText(u); ocr.clear(); main.removeCallbacks(autoRun); showBar() }
+            override fun shouldInterceptRequest(view: WebView, req: WebResourceRequest): WebResourceResponse? {
+                if (adOn && AdBlock.isAd(req.url.host)) { AdBlock.blocked++; return AdBlock.empty() }
+                return null
+            }
+            override fun onPageStarted(view: WebView, u: String, favicon: android.graphics.Bitmap?) { pageDone = false; url.setText(u); ocr.clear(); main.removeCallbacks(autoRun); showBar() }
             override fun onPageFinished(view: WebView, u: String) {
+                main.postDelayed({ pageDone = true }, 1500)
+                if (adOn && !early) view.evaluateJavascript(AdBlock.COSMETIC, null)
                 url.setText(u); if (barShown) { main.removeCallbacks(hideRun); main.postDelayed(hideRun, 2500) }
                 view.evaluateJavascript("window.__jbLang=" + JSONObject.quote(lang) + ";", null)
                 view.evaluateJavascript(start, null)
             }
         }
         web.webChromeClient = object : WebChromeClient() {
+            // jendela baru (window.open / target=_blank): iklan diblokir, tautan biasa dibuka di sini
+            override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: android.os.Message): Boolean {
+                if (adOn && !isUserGesture) { blockedNote("Jendela iklan diblokir"); return false }
+                val tmp = WebView(this@SiteActivity)
+                tmp.webViewClient = object : WebViewClient() {
+                    var done = false
+                    private fun take(u: Uri?) {
+                        if (done || u == null) return; done = true
+                        val h = u.host; val c = curHost()
+                        val bad = adOn && (AdBlock.isAd(h) || (AdBlock.isShop(h) && !AdBlock.isShop(c)) || (c != null && AdBlock.site(h) != AdBlock.site(c)))
+                        if (bad) blockedNote("Jendela iklan diblokir")
+                        else if (u.scheme == "http" || u.scheme == "https") web.loadUrl(u.toString())
+                        else if (!adOn) try { startActivity(Intent(Intent.ACTION_VIEW, u)) } catch (_: Exception) {}
+                        main.post { try { tmp.stopLoading(); tmp.destroy() } catch (_: Exception) {} }
+                    }
+                    override fun shouldOverrideUrlLoading(v: WebView, r: WebResourceRequest): Boolean { take(r.url); return true }
+                    override fun onPageStarted(v: WebView, u: String, f: android.graphics.Bitmap?) { take(Uri.parse(u)) }
+                }
+                (resultMsg.obj as WebView.WebViewTransport).webView = tmp
+                resultMsg.sendToTarget()
+                main.postDelayed({ try { tmp.destroy() } catch (_: Exception) {} }, 8000)
+                return true
+            }
             override fun onProgressChanged(view: WebView, p: Int) { progress.progress = p; progress.visibility = if (p >= 100) View.INVISIBLE else View.VISIBLE }
         }
         web.setOnScrollChangeListener { _, _, y, _, oy -> pageChanged(); scrolled(y - oy) }
@@ -258,6 +324,7 @@ class SiteActivity : Activity() {
             }
         }
         @JavascriptInterface fun pageChanged() { main.post { this@SiteActivity.pageChanged() } }
+        @JavascriptInterface fun adOn(): Boolean = this@SiteActivity.adOn
         @JavascriptInterface fun onScroll(dy: Int) { main.post { scrolled(dy) } }
         @JavascriptInterface fun lookup(word: String, ctx: String, shown: String, title: String) {
             main.post { WordBook.lookupAndShow(this@SiteActivity, word, ctx, shown, title, speaker) }

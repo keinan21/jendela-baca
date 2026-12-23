@@ -1,5 +1,5 @@
 /* Jendela Baca — aplikasi utama */
-const VERSION = 11, VERSION_DATE = '22 Des 2026';
+const VERSION = 12, VERSION_DATE = '24 Des 2026';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -13,7 +13,7 @@ const SVG = {
   globe: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg>'
 };
 const COVER_COLORS = [['#3D6AE0', '#7A4FD8'], ['#2F8F83', '#1E5E7A'], ['#D9675A', '#9C3D6B'], ['#E09A3D', '#B4532A'], ['#4C9A4A', '#2D6A4F'], ['#5A67D8', '#2C3E8F'], ['#C2185B', '#7B1FA2'], ['#00838F', '#1565C0']];
-const FMT = { pdf: 'PDF', epub: 'EPUB', docx: 'DOCX', txt: 'TXT', html: 'HTML', web: 'WEB' };
+const FMT = { pdf: 'PDF', epub: 'EPUB', docx: 'DOCX', txt: 'TXT', html: 'HTML', web: 'WEB', mobi: 'MOBI', azw3: 'AZW3', fb2: 'FB2', fbz: 'FB2', cbz: 'CBZ' };
 
 /* ===================== umum ===================== */
 let toastT = null;
@@ -180,7 +180,7 @@ async function renderHome() {
   if (c) {
     box.innerHTML = `<button class="card cont" data-open="${c.id}">${coverHtml(c)}<span class="cont-info"><span class="lbl">LANJUTKAN MEMBACA</span><b>${esc(c.title)}</b><small>${esc(c.posLabel || 'Belum dibuka')}</small><span class="pbar"><i style="width:${bookPct(c)}%"></i></span></span><span class="pct">${bookPct(c)}%</span></button>`;
   } else {
-    box.innerHTML = `<div class="card empty" style="padding:16px"><span>Belum ada buku. Ketuk <b>Buka file</b> untuk menambah PDF, EPUB, DOCX atau TXT dari HP-mu.</span></div>`;
+    box.innerHTML = `<div class="card empty" style="padding:16px"><span>Belum ada buku. Ketuk <b>Buka file</b> untuk menambah PDF, EPUB, MOBI, AZW3, FB2, komik CBZ, DOCX atau TXT dari HP-mu.</span></div>`;
   }
   const show = recent.slice(0, 5);
   $('#shelfMini').innerHTML = show.map(b => `<button class="book" data-open="${b.id}">${coverHtml(b)}<span class="t">${esc(b.title)}</span><span class="pbar"><i style="width:${bookPct(b)}%"></i></span></button>`).join('') +
@@ -225,7 +225,7 @@ function renderShelf() {
   const view = Settings.get('shelfView') || 'grid';
   $$('.view-seg [data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === view));
   const all = sortBooks(by, asc);
-  $('#shelfTools').innerHTML = `<button class="chip on" id="sortBtn"><svg viewBox="0 0 24 24"><path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4"/></svg>${SORTS[by]} · ${sortLabel(by, asc)}</button><span class="shelf-count">${all.length} buku</span>`;
+  $('#shelfTools').innerHTML = `<button class="chip on" id="sortBtn"><svg viewBox="0 0 24 24"><path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4"/></svg>${SORTS[by]} · ${sortLabel(by, asc)}</button><span class="shelf-count">${all.length} buku</span>${hasFolders() ? `<button class="chip" id="scanAll" aria-label="Pindai ulang semua folder"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/></svg>Pindai</button>` : ''}`;
   const names = [...new Set(all.map(topFolder).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   if (shelfFolder && shelfFolder !== '__none' && !names.includes(shelfFolder)) shelfFolder = '';
   const chip = (v, l, n) => `<button class="chip ${shelfFolder === v ? 'on' : ''}" data-folder="${esc(v)}">${v && v !== '__none' ? '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>' : ''}${esc(l)} · ${n}</button>`;
@@ -242,10 +242,14 @@ function renderShelf() {
 }
 onShow.shelf = renderShelf;
 $$('.view-seg [data-view]').forEach(b => b.onclick = () => { Settings.set('shelfView', b.dataset.view); renderShelf(); });
-$('#shelfTools').addEventListener('click', e => { if (e.target.closest('#sortBtn')) openSortSheet(); });
+const hasFolders = () => books.some(b => { const t = topFolder(b); return t && t !== 'Situs web'; });
+$('#shelfTools').addEventListener('click', e => {
+  if (e.target.closest('#sortBtn')) openSortSheet();
+  if (e.target.closest('#scanAll')) { autoScanAt = 0; toast('Memeriksa folder…', null, null, 2500); autoScan(true).then(() => setTimeout(() => { if (!window.JBNative && cur() === 'shelf' && !document.querySelector('.toast.show [data-act]')) toast('Folder sudah diperiksa', null, null, 2500); }, 300)); }
+});
 function openSortSheet() {
   const { by, asc } = shelfSortState();
-  const sub = { name: 'Judul buku', type: 'PDF, EPUB, DOCX…', size: 'Besar file', date: 'Terakhir dibuka' };
+  const sub = { name: 'Judul buku', type: 'PDF, EPUB, MOBI…', size: 'Besar file', date: 'Terakhir dibuka' };
   const sh = openSheet(`<h3>Urutkan buku</h3><div class="sort-grid">${Object.keys(SORTS).map(k => `<button class="sort-opt ${k === by ? 'on' : ''}" data-sort="${k}"><b>${SORTS[k]}${k === by ? ' ✓' : ''}</b><small>${sub[k]}</small></button>`).join('')}</div>
     <div class="sort-dir"><span>Arah urutan</span><div class="seg"><button data-asc="0" class="${!asc ? 'on' : ''}">${sortLabel(by, false)}</button><button data-asc="1" class="${asc ? 'on' : ''}">${sortLabel(by, true)}</button></div></div>`);
   sh.onclick = e => {
@@ -320,11 +324,11 @@ function moveFolder(b) {
 }
 
 /* ===================== impor file & folder ===================== */
-const SUPPORTED = /\.(pdf|epub|docx|txt|text|md|markdown|html?|xhtml)$/i;
+const SUPPORTED = /\.(pdf|epub|docx|txt|text|md|markdown|html?|xhtml|mobi|azw3?|kf8|prc|fb2|fbz|cbz)$|\.fb2\.zip$/i;
 function openImport() {
   const sh = openSheet(`<h3>Tambah ke rak</h3>
     <button class="import-opt" data-imp="file"><svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg><span><b>Pilih file</b><small>Satu atau beberapa file sekaligus</small></span></button>
-    <button class="import-opt" data-imp="folder"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span><b>Pilih folder</b><small>Semua PDF, EPUB, DOCX & TXT di dalamnya masuk rak</small></span></button>`);
+    <button class="import-opt" data-imp="folder"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span><b>Pilih folder</b><small>Semua buku di dalamnya masuk rak, dan file baru ikut masuk otomatis</small></span></button>`);
   sh.querySelector('[data-imp=file]').onclick = () => { closeSheet(); $('#fileInput').click(); };
   sh.querySelector('[data-imp=folder]').onclick = () => { closeSheet(); pickFolder(); };
 }
@@ -361,16 +365,16 @@ async function pickFolder() {
     } catch (e) { toast('Folder tidak bisa dibaca: ' + e.message, null, null, 5000); }
   } else $('#folderInput').click();
 }
-async function importFiles(items, { openLast = false, folder = null } = {}) {
+async function importFiles(items, { openLast = false, folder = null, quiet = false } = {}) {
   items = items.filter(it => SUPPORTED.test(it.file.name));
-  if (!items.length) { toast(folder != null ? 'Tidak ada PDF, EPUB, DOCX atau TXT di folder itu' : 'Format file ini belum didukung', null, null, 4000); return; }
+  if (!items.length) { toast(folder != null ? 'Tidak ada buku (PDF, EPUB, MOBI, AZW3, FB2, CBZ, DOCX, TXT) di folder itu' : 'Format file ini belum didukung', null, null, 4000); return; }
   await loadBooks();
   const have = new Set(books.map(b => `${b.name}|${b.size}`));
-  let added = 0, skipped = 0, failed = 0, last = null;
+  let added = 0, skipped = 0, failed = 0, last = null, drmName = '';
   for (let i = 0; i < items.length; i++) {
     const { file: f, folder: fd } = items[i];
     if (have.has(`${f.name}|${f.size}`)) { skipped++; continue; }
-    toast(items.length > 1 ? `Menambahkan ${i + 1} dari ${items.length}: ${f.name}` : `Membuka ${f.name}…`, null, null, 60000);
+    if (!quiet) toast(items.length > 1 ? `Menambahkan ${i + 1} dari ${items.length}: ${f.name}` : `Membuka ${f.name}…`, null, null, 60000);
     try {
       const doc = await Parsers.parseFile(f);
       const id = 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
@@ -379,17 +383,45 @@ async function importFiles(items, { openLast = false, folder = null } = {}) {
       await DB.put('books', rec);
       if (items.length <= 3) docCache.set(id, doc);
       have.add(`${f.name}|${f.size}`); added++; last = id;
-    } catch (err) { console.error(err); failed++; }
+    } catch (err) { console.error(err); failed++; if (err && err.drm) drmName = f.name; }
   }
-  hideToast();
+  if (!quiet) hideToast();
   await loadBooks();
+  if (quiet) {
+    if (added) { if (cur() === 'home') renderHome(); else if (cur() === 'shelf') renderShelf(); toast(`${added} buku baru dari folder ${folder}`, 'Lihat', () => { shelfFolder = folder; show('shelf'); }, 5000); }
+    return;
+  }
   if (openLast && last) { openBook(last); return; }
+  if (drmName && items.length === 1) { toast(`${drmName}: buku ini dilindungi DRM Kindle, jadi hanya bisa dibuka di aplikasi Kindle`, null, null, 6000); return; }
   if (items.length === 1 && failed) { toast(`${items[0].file.name} tidak bisa dibuka`, null, null, 4500); return; }
   const parts = [`${added} buku ditambahkan`]; if (skipped) parts.push(`${skipped} sudah ada`); if (failed) parts.push(`${failed} gagal dibaca`);
   if (folder != null) { shelfFolder = folder; if (cur() !== 'shelf') show('shelf'); else renderShelf(); }
   else if (cur() === 'home') renderHome(); else if (cur() === 'shelf') renderShelf();
   toast(parts.join(' · '), null, null, 4500);
 }
+/* Pindai otomatis folder yang pernah dipilih: saat aplikasi dibuka dan setiap kembali ke aplikasi */
+let autoScanAt = 0;
+async function autoScan(manual = false) {
+  if (Date.now() - autoScanAt < 15000) return; autoScanAt = Date.now();
+  if (cur() === 'reader' && document.hidden) return;
+  try {
+    if (window.JBNative && JBNative.rescanAll) { JBNative.rescanAll(!!manual); return; }
+    if (window.JBNative) return;
+    await loadBooks();
+    const names = [...new Set(books.map(topFolder).filter(n => n && n !== 'Situs web'))];
+    for (const name of names) {
+      const dir = await DB.get('files', 'dir:' + name);
+      if (!dir || !dir.queryPermission || (await dir.queryPermission({ mode: 'read' })) !== 'granted') continue;
+      const items = await walkDir(dir, dir.name, []);
+      const have = new Set(books.map(b => `${b.name}|${b.size}`));
+      const fresh = items.filter(it => SUPPORTED.test(it.file.name) && !have.has(`${it.file.name}|${it.file.size}`));
+      if (fresh.length) await importFiles(fresh, { folder: name, quiet: true });
+    }
+  } catch (e) {}
+}
+setTimeout(autoScan, 1500);
+try { if (window.JBNative && JBNative.adblock) Settings.set('adblock', !!JBNative.adblock()); } catch (e) {}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) autoScan(); });
 async function rescanFolder(name) {
   if (window.JBNative) { JBNative.rescanFolder(name); return; }
   const dir = await DB.get('files', 'dir:' + name);
@@ -640,7 +672,7 @@ function openTextSettings(view) {
     <div class="set-row"><span class="lbl">Rata teks</span></div>${alignPicker()}
     <div class="set-row"><span class="lbl">Jarak baris</span><div class="opts">${o('rlh', 1.45, 'Rapat')}${o('rlh', 1.65, 'Normal')}${o('rlh', 1.9, 'Lega')}</div></div>
     <div class="set-row"><span class="lbl">Tema baca</span></div>${paperPicker()}
-    ${view === rv && rv && rv.doc && rv.doc.isPdf ? `<div class="set-row"><span class="lbl">Halaman PDF</span><div class="opts">${o('pdfMode', 'page', 'Per halaman')}${o('pdfMode', 'scroll', 'Gulir terus')}</div></div>` : ''}
+    ${view === rv && rv && rv.doc && (rv.doc.isPdf || rv.doc.pages) ? `<div class="set-row"><span class="lbl">${rv.doc.isPdf ? 'Halaman PDF' : 'Halaman komik'}</span><div class="opts">${o('pdfMode', 'page', 'Per halaman')}${o('pdfMode', 'scroll', 'Gulir terus')}</div></div>` : ''}
     <div class="set-row"><span class="lbl">Terjemahan<small>Ambil ulang terjemahan yang belum selesai</small></span><button class="btn" id="retryTr">Coba lagi</button></div>`);
   const r = sh.querySelector('#szRange');
   r.oninput = () => { Settings.set('rsize', +r.value); sh.querySelector('#szLbl').textContent = r.value + 'px'; applyReaderVars(); view && view.relayout(); frameZoom(); };
@@ -1234,6 +1266,7 @@ function renderSettings() {
       <div class="set-row"><span class="lbl">Jenis huruf bacaan</span></div>${fontPicker()}
       <div class="set-row"><span class="lbl">Rata teks<small>Kiri, tengah, atau rata kiri-kanan seperti buku</small></span></div>${alignPicker()}
       <div class="set-row"><span class="lbl">Tema baca<small>Warna halaman saat membaca, ala e-reader</small></span></div>${paperPicker()}
+      ${window.JBNative && JBNative.setAdblock ? `<div class="set-row"><span class="lbl">Blokir iklan di browser<small>Cegah pengalihan ke toko online, jendela iklan & banner</small></span>${sw('adblock')}</div>` : ''}
       <div class="set-row"><span class="lbl">Mode e-reader<small>Tanpa animasi, balik per layar, bilah sembunyi otomatis</small></span>${sw('ereader')}</div>
       <div class="set-row"><span class="lbl">Kecepatan baca keras <small id="sRate">${s.rate}×</small></span><input type="range" min="0.6" max="1.6" step="0.1" value="${s.rate}" id="rRange" style="max-width:170px" aria-label="Kecepatan baca keras"></div>
     </div>
@@ -1257,7 +1290,7 @@ $('#settingsBody').addEventListener('click', async e => {
     renderSettings(); return;
   }
   const s = e.target.closest('[data-sw]');
-  if (s) { const key = s.dataset.sw; Settings.set(key, !Settings.get(key)); if (key === 'calm') Themes.apply(Settings.get('theme'), { force: true }); if (key === 'ereader') applyReaderVars(); renderSettings(); return; }
+  if (s) { const key = s.dataset.sw; Settings.set(key, !Settings.get(key)); if (key === 'calm') Themes.apply(Settings.get('theme'), { force: true }); if (key === 'ereader') applyReaderVars(); if (key === 'adblock' && window.JBNative && JBNative.setAdblock) JBNative.setAdblock(!!Settings.get('adblock')); renderSettings(); return; }
   if (e.target.closest('#goThemes')) { show('themes'); return; }
   if (e.target.closest('#sExport')) { $('#vocabExport').click(); return; }
   if (e.target.closest('#sClear')) {
@@ -1353,7 +1386,17 @@ document.addEventListener('touchend', e => { const n = Date.now(); if (n - lastT
 window.__jbFolder = async (data) => {
   try {
     if (typeof data === 'string') data = JSON.parse(data);
-    if (!data.files || !data.files.length) { toast('Tidak ada PDF, EPUB, DOCX atau TXT di folder itu', null, null, 4000); return; }
+    if (data.quiet) { // pindai otomatis: ambil hanya file yang belum ada di rak
+      await loadBooks();
+      const have = new Set(books.map(b => `${b.name}|${b.size}`));
+      const fresh = (data.files || []).filter(f => SUPPORTED.test(f.name) && !have.has(`${f.name}|${f.size}`));
+      if (!fresh.length) { if (data.manual) toast(`Tidak ada buku baru di folder ${data.folder}`, null, null, 2500); return; }
+      const items = [];
+      for (const f of fresh) { try { const r = await fetch(f.url); const b = await r.blob(); items.push({ file: new File([b], f.name, { type: b.type, lastModified: f.modified || Date.now() }), folder: f.folder }); } catch (e) {} }
+      if (items.length) await importFiles(items, { folder: data.folder, quiet: true });
+      return;
+    }
+    if (!data.files || !data.files.length) { toast('Tidak ada buku (PDF, EPUB, MOBI, AZW3, FB2, CBZ, DOCX, TXT) di folder itu', null, null, 4000); return; }
     toast(`Membaca folder ${data.folder}…`, null, null, 30000);
     const items = [];
     for (const f of data.files) {

@@ -35,7 +35,7 @@ class MainActivity : Activity() {
         const val VERSION_URL = "https://iiddon.github.io/jendela-baca/apk/version.json"
         const val REQ_FILE = 11
         const val REQ_TREE = 12
-        val SUPPORTED = Regex("\\.(pdf|epub|docx|txt|text|md|markdown|html?|xhtml)$", RegexOption.IGNORE_CASE)
+        val SUPPORTED = Regex("\\.(pdf|epub|docx|txt|text|md|markdown|html?|xhtml|mobi|azw3?|kf8|prc|fb2|fbz|cbz)$|\\.fb2\\.zip$", RegexOption.IGNORE_CASE)
     }
 
     private lateinit var web: WebView
@@ -152,7 +152,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun scanTree(tree: Uri, remember: Boolean) {
+    private fun scanTree(tree: Uri, remember: Boolean, quiet: Boolean = false, manual: Boolean = false) {
         Translator.pool.execute {
             try {
                 val root = DocumentFile.fromTreeUri(this, tree) ?: throw Exception("folder tidak terbaca")
@@ -175,8 +175,8 @@ class MainActivity : Activity() {
                     }
                 }
                 walk(root, name, 0)
-                js("window.__jbFolder && window.__jbFolder(${JSONObject().put("folder", name).put("files", files)})")
-            } catch (e: Exception) { js("window.__jbToast && __jbToast(${JSONObject.quote("Folder tidak bisa dibaca: " + e.message)})") }
+                js("window.__jbFolder && window.__jbFolder(${JSONObject().put("folder", name).put("files", files).put("quiet", quiet).put("manual", manual)})")
+            } catch (e: Exception) { if (!quiet || manual) js("window.__jbToast && __jbToast(${JSONObject.quote("Folder tidak bisa dibaca: " + e.message)})") }
         }
     }
 
@@ -226,6 +226,15 @@ class MainActivity : Activity() {
             val u = f.optString(name, "")
             if (u.isEmpty()) pickFolder() else scanTree(Uri.parse(u), false)
         }
+        /** Pindai semua folder yang pernah dipilih; hanya file baru yang diambil oleh halaman. */
+        @JavascriptInterface fun rescanAll(manual: Boolean) {
+            val f = try { JSONObject(prefs.getString("folders", "{}") ?: "{}") } catch (e: Exception) { JSONObject() }
+            val held = contentResolver.persistedUriPermissions.map { it.uri.toString() }.toSet()
+            if (f.length() == 0 && manual) { js("window.__jbToast && __jbToast('Belum ada folder yang dipilih. Ketuk Buka file › Pilih folder.')"); return }
+            for (k in f.keys()) { val u = f.optString(k); if (u.isNotEmpty() && u in held) scanTree(Uri.parse(u), false, true, manual) }
+        }
+        @JavascriptInterface fun setAdblock(on: Boolean) { prefs.edit().putBoolean("adblock", on).apply() }
+        @JavascriptInterface fun adblock(): Boolean = prefs.getBoolean("adblock", true)
         @JavascriptInterface fun takeWords(): String = WordBook.take(this@MainActivity)
         @JavascriptInterface fun translateScreen(lang: String) { main.post { ocr.run(web, tl = lang) } }
         @JavascriptInterface fun translateRegions(json: String) { val q = parseReq(json); main.post { ocr.run(web, q.rects, q.force, q.quiet, q.tl) } }

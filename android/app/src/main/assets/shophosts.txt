@@ -1,0 +1,16 @@
+# Situs belanja yang sering dipakai iklan pengalihan (diblokir bila dibuka dari situs lain)
+shopee.co.id
+shopee.com
+shope.ee
+shp.ee
+tokopedia.com
+tokopedia.link
+tokopedia.id
+lazada.co.id
+lazada.com
+lzd.co
+blibli.com
+bukalapak.com
+aliexpress.com
+temu.com
+tiktok.com/view/product

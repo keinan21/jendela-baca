@@ -207,6 +207,90 @@ const Parsers = (() => {
     return doc;
   }
 
+  /* ---------- MOBI / AZW3 / FB2 (lewat foliate-js) ---------- */
+  const strOf = v => typeof v === 'string' ? v : v && typeof v === 'object' ? (v.name ? strOf(v.name) : Object.values(v)[0] || '') : '';
+  async function fromFoliate(book, name) {
+    const md = book.metadata || {};
+    const title = norm(strOf(md.title)) || name;
+    const au = Array.isArray(md.author) ? md.author : md.author ? [md.author] : [];
+    const author = norm(au.map(strOf).filter(Boolean).join(', '));
+    let cover = null;
+    try { const b = await (book.getCover && book.getCover()); if (b && b.size) cover = await thumb(b); } catch (e) {}
+    const idx = book.sections.map((s, i) => i).filter(i => book.sections[i].load && book.sections[i].linear !== 'no');
+    // judul dari daftar isi
+    const tocT = {};
+    const flat = (arr) => (arr || []).forEach(t => {
+      try { if (t.href && book.resolveHref) { const r = book.resolveHref(t.href); if (r && r.index != null && !tocT[r.index]) tocT[r.index] = norm(t.label); } } catch (e) {}
+      flat(t.subitems);
+    });
+    flat(book.toc);
+    const sections = idx.map(i => ({ title: tocT[i] || null, src: i, blocks: null }));
+    const doc = {
+      title, author, cover, sections,
+      async load(i) {
+        const sec = this.sections[i]; if (sec.blocks) return sec.blocks;
+        const url = await book.sections[sec.src].load();
+        const html = await (await fetch(url)).text();
+        let d = new DOMParser().parseFromString(html, 'application/xhtml+xml');
+        if (d.querySelector('parsererror')) d = new DOMParser().parseFromString(html, 'text/html');
+        const body = d.body || d.getElementsByTagName('body')[0] || d.documentElement;
+        const blocks = walk(body, { images: true }).filter(b => b.t !== 'img' || /^(blob:|data:image)/.test(b.src));
+        sec.blocks = blocks;
+        if (!sec.title) { const h = blocks.find(b => b.t === 'h' || b.t === 'h2'); sec.title = h ? h.x.slice(0, 80) : `Bagian ${i + 1}`; }
+        return blocks;
+      }
+    };
+    // bagian tanpa isi (halaman sampul kosong dsb.) tetap ada; beri nama sementara
+    sections.forEach((s, i) => { if (!s.title) s.title = `Bagian ${i + 1}`; });
+    if (!sections.length) throw new Error('Buku ini tidak berisi teks');
+    return doc;
+  }
+  function mobiDrm(buf) {
+    try {
+      const v = new DataView(buf); const off = v.getUint32(78);
+      return v.getUint16(off + 12) !== 0; // kolom enkripsi di header PalmDOC
+    } catch (e) { return false; }
+  }
+  async function parseMobi(buf, name) {
+    if (mobiDrm(buf)) throw Object.assign(new Error('Buku ini dilindungi DRM (dibeli dari Kindle Store), jadi hanya bisa dibuka di aplikasi Kindle.'), { drm: true });
+    await loadScript('vendor/foliate-mobi-fb2.min.js');
+    const fail = () => { throw new Error('font'); };
+    const book = await new window.JBFoliate.MOBI({ unzlib: fail }).open(new Blob([buf]));
+    return fromFoliate(book, name);
+  }
+  async function parseFb2(buf, name, zipped) {
+    await loadScript('vendor/foliate-mobi-fb2.min.js');
+    let blob = new Blob([buf], { type: 'application/xml' });
+    if (zipped) {
+      await loadScript('vendor/jszip.min.js');
+      const zip = await window.JSZip.loadAsync(buf);
+      const f = Object.values(zip.files).find(x => !x.dir && /\.fb2$/i.test(x.name));
+      if (!f) throw new Error('Tidak ada file FB2 di dalam zip');
+      blob = new Blob([await f.async('arraybuffer')], { type: 'application/xml' });
+    }
+    return fromFoliate(await window.JBFoliate.makeFB2(blob), name);
+  }
+  /* ---------- Komik CBZ ---------- */
+  async function parseCbz(buf, name, per = 10) {
+    await loadScript('vendor/jszip.min.js');
+    const zip = await window.JSZip.loadAsync(buf);
+    const coll = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+    const files = Object.values(zip.files).filter(f => !f.dir && /\.(jpe?g|png|webp|gif|avif|bmp)$/i.test(f.name) && !/(^|\/)(__MACOSX|\.)/.test(f.name)).sort((a, b) => coll.compare(a.name, b.name));
+    if (!files.length) throw new Error('Tidak ada gambar di file komik ini');
+    let cover = null; try { cover = await thumb(await files[0].async('blob')); } catch (e) {}
+    const secs = [];
+    for (let i = 0; i < files.length; i += per) secs.push({ title: per === 1 ? `Halaman ${i + 1}` : `Halaman ${i + 1}–${Math.min(files.length, i + per)}`, files: files.slice(i, i + per), start: i, blocks: null });
+    return {
+      title: name, author: '', cover, sections: secs, pages: files.length,
+      async load(i) {
+        const s = this.sections[i]; if (s.blocks) return s.blocks;
+        s.blocks = [];
+        for (const f of s.files) s.blocks.push({ t: 'img', src: URL.createObjectURL(await f.async('blob')), alt: '' });
+        return s.blocks;
+      }
+    };
+  }
+
   /* ---------- PDF ---------- */
   async function parsePdf(buf, name, per = 10) {
     await loadScript('vendor/pdf.min.js');
@@ -328,13 +412,16 @@ const Parsers = (() => {
   }
 
   async function parseFile(file, opts = {}) {
-    const name = file.name.replace(/\.[^.]+$/, '');
+    const name = file.name.replace(/\.fb2\.zip$/i, '').replace(/\.[^.]+$/, '');
     const ext = (file.name.split('.').pop() || '').toLowerCase();
     let type = ext;
     if (file.type === 'application/pdf') type = 'pdf';
     if (file.type === 'application/epub+zip') type = 'epub';
     if (['htm', 'xhtml'].includes(type)) type = 'html';
     if (['text', 'md', 'markdown'].includes(type)) type = 'txt';
+    if (['azw', 'azw3', 'kf8', 'prc'].includes(type)) type = 'azw3';
+    if (/\.fb2\.zip$/i.test(file.name) || type === 'fbz') type = 'fbz';
+    if (type === 'zip' && !/\.fb2\.zip$/i.test(file.name)) type = 'cbz';
     const buf = await file.arrayBuffer();
     return parseBuf(buf, type, name, opts);
   }
@@ -343,6 +430,10 @@ const Parsers = (() => {
     if (type === 'pdf') doc = await parsePdf(buf, name, opts.per || 10);
     else if (type === 'epub') doc = await parseEpub(buf, name);
     else if (type === 'docx') doc = await parseDocx(buf, name);
+    else if (type === 'mobi' || type === 'azw3') doc = await parseMobi(buf, name);
+    else if (type === 'fb2') doc = await parseFb2(buf, name, false);
+    else if (type === 'fbz') doc = await parseFb2(buf, name, true);
+    else if (type === 'cbz') doc = await parseCbz(buf, name, opts.per || 10);
     else if (type === 'html') doc = parseHtml(new TextDecoder().decode(buf), name);
     else if (type === 'txt') doc = parseTxt(new TextDecoder().decode(buf), name);
     else throw new Error('Format ini belum didukung');
