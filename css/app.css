@@ -511,3 +511,5 @@ body.ereader #s-reader.bars-off .reader-foot{transform:translateY(110%);opacity:
 .toast .nw{white-space:nowrap}
 .toast{width:max-content}
 #shelfTools #scanAll{margin-left:auto}
+/* v14: toast selalu di tengah sejak muncul (animasi tidak lagi menimpa posisi) */
+.toast{left:0;right:0;margin-inline:auto;transform:none;width:fit-content}

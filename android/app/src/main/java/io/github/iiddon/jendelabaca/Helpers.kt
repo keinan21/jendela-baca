@@ -236,24 +236,47 @@ class ScreenTranslator(private val act: Activity, private val overlay: FrameLayo
                     if (box.left < 0) box.offset(-box.left, 0); if (W > 0 && box.right > W) box.offset(W - box.right, 0)
                     box.left = maxOf(0, box.left); box.top = maxOf(0, box.top)
                     val pad = act.dp(3f).toInt()
-                    // satu kata tidak boleh terpotong ke baris berikutnya: ukuran huruf maksimum dibatasi
-                    // sehingga kata terpanjang muat satu baris; kalau terlalu sempit, kotak dilebarkan.
+                    // satu kata tidak boleh terpotong: ukuran huruf dihitung sendiri dengan StaticLayout,
+                    // dipilih yang terbesar yang muat tinggi kotak DAN setiap pindah baris jatuh di spasi/tanda hubung.
                     val face = android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD)
                     val sp = act.resources.displayMetrics.scaledDensity
-                    val paint = android.graphics.Paint().apply { typeface = face; textSize = sp } // 1sp
-                    val longest = r.split(Regex("\\s+")).maxByOrNull { paint.measureText(it) } ?: r
-                    val wordPx1 = maxOf(1f, paint.measureText(longest))
-                    val minSp = 8
-                    var inner = box.width() - pad * 2 - act.dp(2f).toInt()
-                    if (inner < wordPx1 * minSp) {
-                        val need = (wordPx1 * minSp).toInt() - inner + 2
-                        box.inset(-(need / 2 + 1), 0)
-                        if (box.left < 0) box.offset(-box.left, 0); if (W > 0 && box.right > W) box.offset(W - box.right, 0)
-                        box.left = maxOf(0, box.left); if (W > 0) box.right = minOf(W, box.right)
-                        inner = box.width() - pad * 2 - act.dp(2f).toInt()
+                    val tp = android.text.TextPaint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { typeface = face }
+                    fun clean(l: android.text.StaticLayout): Boolean {
+                        for (li in 0 until l.lineCount - 1) {
+                            val e = l.getLineEnd(li)
+                            val prev = r.getOrNull(e - 1) ?: ' '; val next = r.getOrNull(e) ?: ' '
+                            if (!(prev.isWhitespace() || prev == '-' || prev == '/' || prev == '\u2014' || next.isWhitespace())) return false
+                        }
+                        return true
                     }
-                    val fitSp = (inner / wordPx1).toInt()
-                    val maxSp = maxOf(6, minOf(20, fitSp)); val loSp = minOf(6, maxSp)
+                    fun layout(w: Int, px: Float): android.text.StaticLayout {
+                        tp.textSize = px
+                        return android.text.StaticLayout.Builder.obtain(r, 0, r.length, tp, maxOf(1, w))
+                            .setAlignment(android.text.Layout.Alignment.ALIGN_CENTER)
+                            .setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED)
+                            .setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_NONE)
+                            .setIncludePad(false).build()
+                    }
+                    var chosen = 0f
+                    for (attempt in 0..2) {
+                        val iw = box.width() - pad * 2; val ih = maxOf(box.height(), act.dp(20f).toInt()) - pad * 2
+                        var spv = 20f
+                        while (spv >= 6f) {
+                            val l = layout(iw, spv * sp)
+                            if (l.height <= ih && clean(l)) { chosen = spv; break }
+                            spv -= 0.5f
+                        }
+                        if (chosen >= 7f || (attempt == 2 && chosen > 0f)) break
+                        // terlalu sempit: lebarkan kotak supaya kata terpanjang muat di ukuran 8sp
+                        chosen = 0f
+                        tp.textSize = 8f * sp
+                        val longest = r.split(Regex("\\s+")).maxOfOrNull { tp.measureText(it) } ?: 0f
+                        val need = maxOf((longest + pad * 2 + act.dp(4f)).toInt() - box.width(), act.dp(8f).toInt())
+                        box.inset(-(need / 2 + 1), -act.dp(4f).toInt())
+                        if (box.left < 0) box.offset(-box.left, 0); if (W > 0 && box.right > W) box.offset(W - box.right, 0)
+                        box.left = maxOf(0, box.left); if (W > 0) box.right = minOf(W, box.right); box.top = maxOf(0, box.top)
+                    }
+                    if (chosen <= 0f) chosen = 6f
                     val tv = TextView(act)
                     tv.text = r
                     tv.setTextColor(Color.BLACK)
@@ -263,8 +286,8 @@ class ScreenTranslator(private val act: Activity, private val overlay: FrameLayo
                     tv.breakStrategy = android.text.Layout.BREAK_STRATEGY_BALANCED
                     tv.hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE
                     tv.background = GradientDrawable().apply { setColor(Color.argb(250, 255, 255, 255)); cornerRadius = act.dp(10f) }
-                    if (maxSp > loSp) tv.setAutoSizeTextTypeUniformWithConfiguration(loSp, maxSp, 1, TypedValue.COMPLEX_UNIT_SP)
-                    else tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, maxSp.toFloat())
+                    tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, chosen * sp)
+                    tv.includeFontPadding = false
                     val lp = FrameLayout.LayoutParams(box.width(), maxOf(box.height(), act.dp(20f).toInt()))
                     lp.leftMargin = box.left; lp.topMargin = box.top
                     if (H > 0 && lp.topMargin + lp.height > H) lp.topMargin = maxOf(0, H - lp.height)
