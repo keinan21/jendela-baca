@@ -15,9 +15,9 @@
 <link rel="manifest" href="manifest.json">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link id="fontBase" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Literata:ital,wght@0,400;0,600;1,400&family=Fraunces:wght@600;700&display=swap">
+<link id="fontBase" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Literata:ital,wght@0,400;0,600;1,400&family=Fraunces:wght@600;700&family=Space+Grotesk:wght@500;600;700&display=swap">
 <link id="fontTheme" rel="stylesheet" href="">
-<link rel="stylesheet" href="css/app.css?v=14">
+<link rel="stylesheet" href="css/app.css?v=15">
 </head>
 <body data-card="glass">
 <div id="bgLayer" aria-hidden="true"><div id="particles"></div><div id="deco"></div></div>
@@ -26,34 +26,23 @@
 <main id="app">
   <!-- BERANDA -->
   <section class="screen" id="s-home" data-screen="home">
-    <header class="home-head">
-      <div class="home-title">
-        <h1 class="brand">Jendela Baca</h1>
-      </div>
-      <button class="icon-btn" id="btnThemeTop" aria-label="Ganti tema"><svg viewBox="0 0 24 24"><path d="M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4-4z"/><path d="M7 14c-2.5 0-4 1.6-4 4 0 1.2-.5 2-1.5 2.5C3 21.6 5 22 7 22c2.8 0 5-2.2 5-5"/></svg></button>
-    </header>
-    <div class="home-body">
-      <div class="home-col">
-        <div class="quick">
-          <button class="big-btn primary" id="btnOpenFile">
-            <svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M12 12v6M9 15h6"/></svg>
-            <b>Buka file</b><small>File atau folder</small>
-          </button>
-          <button class="big-btn" id="btnOpenWeb">
-            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg>
-            <b>Buka situs</b><small>Terjemah langsung</small>
-          </button>
+    <div class="hero" id="hero">
+      <div class="hero-bg" id="heroBg"></div>
+      <header class="hero-top">
+        <b class="brand-b">jendela<span>.</span>baca</b>
+        <div class="hero-acts">
+          <button class="gbtn" id="btnShelfAll" aria-label="Rak buku"><svg viewBox="0 0 24 24"><path d="M5 4h4v16H5zM10 4h4v16h-4zM15.5 4.5l3.8 1-3.6 15-3.8-1z"/></svg></button>
+          <button class="gbtn" id="btnThemeTop" aria-label="Ganti tema"><svg viewBox="0 0 24 24"><path d="M18.4 2.6a2.1 2.1 0 0 1 3 3L12 15l-4-4z"/><path d="M7 14c-2.5 0-4 1.6-4 4 0 1.2-.5 2-1.5 2.5C3 21.6 5 22 7 22c2.8 0 5-2.2 5-5"/></svg></button>
         </div>
-        <div id="continueBox"></div>
-      </div>
-      <div class="home-col">
-        <div class="row-head"><h2>Rak buku</h2><button class="link-btn" id="btnShelfAll">Lihat semua</button></div>
-        <div class="shelf-mini" id="shelfMini"></div>
-        <button class="card stat-card" id="statCard">
-          <svg viewBox="0 0 24 24"><path d="M12 3l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.4 6.8 19.1l1-5.8L3.5 9.2l5.9-.9z"/></svg>
-          <span><b id="statTitle">Belum ada kata tersimpan</b><small id="statSub">Tekan lama sebuah kata saat membaca untuk menyimpannya</small></span>
-        </button>
-      </div>
+      </header>
+      <div class="hero-main" id="continueBox"></div>
+    </div>
+    <div class="home-body">
+      <form class="home-url" id="homeUrlForm" autocomplete="off"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg><label class="sr" for="homeUrl">Alamat situs</label><input id="homeUrl" type="text" inputmode="url" enterkeyhint="go" placeholder="Ketik situs berbahasa Inggris…" spellcheck="false" autocapitalize="off"><span class="url-tag">EN→ID</span></form>
+      <div class="hrow" id="rowShelf"><div class="row-head"><h2>Rak kamu</h2><button class="link-btn" id="btnShelfAll2">Semua ›</button></div><div class="hscroll" id="shelfMini"></div></div>
+      <div class="hrow" id="rowNew"><div class="row-head"><h2>Baru ditambahkan</h2><button class="link-btn" id="btnOpenFile">+ Tambah</button></div><div class="hscroll" id="shelfNew"></div></div>
+      <button class="card stat-card" id="statCard" hidden><span><b id="statTitle"></b><small id="statSub"></small></span></button>
+      <button id="btnOpenWeb" hidden></button>
     </div>
   </section>
 
@@ -189,11 +178,11 @@
 <input type="file" id="fileInput" accept=".pdf,.epub,.txt,.text,.md,.html,.htm,.xhtml,.docx,application/pdf,application/epub+zip,text/plain,text/html,application/vnd.openxmlformats-officedocument.wordprocessingml.document,.mobi,.azw,.azw3,.kf8,.prc,.fb2,.fbz,.zip,.cbz,application/x-mobipocket-ebook,application/vnd.amazon.ebook,application/x-fictionbook+xml,application/vnd.comicbook+zip" multiple hidden>
 <input type="file" id="folderInput" webkitdirectory multiple hidden>
 
-<script src="js/store.js?v=14"></script>
-<script src="js/translate.js?v=14"></script>
-<script src="js/parsers.js?v=14"></script>
-<script src="js/themes.js?v=14"></script>
-<script src="js/readerview.js?v=14"></script>
-<script src="js/app.js?v=14"></script>
+<script src="js/store.js?v=15"></script>
+<script src="js/translate.js?v=15"></script>
+<script src="js/parsers.js?v=15"></script>
+<script src="js/themes.js?v=15"></script>
+<script src="js/readerview.js?v=15"></script>
+<script src="js/app.js?v=15"></script>
 </body>
 </html>

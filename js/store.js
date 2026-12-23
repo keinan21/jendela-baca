@@ -60,7 +60,7 @@ const DB = (() => {
 const Settings = (() => {
   const KEY = 'jb-settings';
   const DEF = {
-    v: 1, theme: 'malam', mode: 'auto', rsize: 17, rfont: 'serif', rlh: 1.65, ralign: 'left', adblock: true, paper: 'theme',
+    v: 1, theme: 'galeri', mode: 'auto', rsize: 17, rfont: 'serif', rlh: 1.65, ralign: 'left', adblock: true, paper: 'theme',
     sound: true, calm: false, rate: 1, points: 0, lang: 'id', shelfSort: 'opened',
     webHist: [], firstRun: true, pdfMode: 'scroll'
   };

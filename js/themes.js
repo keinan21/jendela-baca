@@ -2,6 +2,9 @@
 const Themes = (() => {
   // palet: [bg1, bg2, kartuPadat, teks, teksRedup, aksen, teksDiAksen, kertas, tinta, tinta2]
   const T = [
+    { id: 'galeri', name: 'Galeri Malam', trait: 'Gelap imersif & aksen mint', greet: 'Lampu diredupkan, cerita dimulai.', pt: 'koin kata', p: 'stars', deco: 'none', card: 'glass', font: 'Space Grotesk', snd: 'chime', conf: 'star',
+      d: ['#0B0B12', '#101018', '#1A1A24', '#F2F2F7', '#9A9AB0', '#7CF5C8', '#06140F', '#16161F', '#E8E8F0', '#9A9AB0'],
+      l: ['#F3F4F8', '#E8EAF2', '#FFFFFF', '#14141E', '#5E6075', '#0F8F6A', '#FFFFFF', '#FFFFFF', '#14141E', '#5E6075'] },
     { id: 'malam', name: 'Malam Perpustakaan', trait: 'Bintang & rak kayu', greet: 'Lampu baca sudah menyala.', pt: 'koin kata', p: 'stars', deco: 'books', card: 'glass', font: 'Fraunces', snd: 'bell', conf: 'star',
       d: ['#141A33', '#1B1530', '#232A4A', '#EEF0F7', '#B7BDD6', '#F2B544', '#1A1530', '#171C33', '#E7E9F3', '#A3AAC8'],
       l: ['#F5EFE2', '#EADFC8', '#FFFDF8', '#2A2238', '#665C72', '#A0620F', '#FFFFFF', '#FFFBF2', '#2A2238', '#6F6578'] },
