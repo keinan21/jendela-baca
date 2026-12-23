@@ -1,5 +1,5 @@
 /* Jendela Baca — aplikasi utama */
-const VERSION = 15, VERSION_DATE = '24 Des 2026';
+const VERSION = 16, VERSION_DATE = '24 Des 2026';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -29,10 +29,12 @@ function toast(msg, action, fn, ms = 3200) {
 function hideToast() { $('#toast').hidden = true; }
 
 let dlgResolve = null;
-function confirmDlg({ title, text, ok = 'Ya', cancel = 'Batal', danger = false }) {
+const DLG_IC = { exit: '<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>', trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>' };
+function confirmDlg({ title, text, ok = 'Ya', cancel = 'Batal', danger = false, icon = null }) {
+  if (!icon) icon = /^Keluar/.test(title) ? 'exit' : /^Hapus/.test(title) ? 'trash' : null;
   return new Promise(res => {
     dlgResolve = res;
-    $('#dlg').innerHTML = `<h3>${esc(title)}</h3>${text ? `<p>${esc(text)}</p>` : ''}<div class="acts"><button class="btn" data-a="0">${esc(cancel)}</button><button class="btn ${danger ? 'danger' : 'primary'}" data-a="1">${esc(ok)}</button></div>`;
+    $('#dlg').innerHTML = `${icon ? `<span class="dlg-ic ${danger ? 'danger' : ''}"><svg viewBox="0 0 24 24">${DLG_IC[icon]}</svg></span>` : ''}<h3>${esc(title)}</h3>${text ? `<p>${esc(text)}</p>` : ''}<div class="acts"><button class="btn" data-a="0">${esc(cancel)}</button><button class="btn ${danger ? 'danger' : 'primary'}" data-a="1">${esc(ok)}</button></div>`;
     $('#dlgWrap').hidden = false;
     $$('#dlg [data-a]').forEach(b => b.onclick = () => closeDlg(b.dataset.a === '1'));
     setTimeout(() => $('#dlg [data-a="1"]').focus(), 50);
@@ -43,7 +45,7 @@ function dlgOpen() { return !$('#dlgWrap').hidden; }
 
 let sheetClose = null;
 function openSheet(html, onClose) {
-  const sh = $('#sheet'); sh.innerHTML = '<div class="grab"></div>' + html; sh.scrollTop = 0;
+  const sh = $('#sheet'); sh.className = 'sheet'; sh.innerHTML = '<div class="grab"></div>' + html; sh.scrollTop = 0;
   $('#sheetWrap').hidden = false; sheetClose = onClose || null;
   return sh;
 }
@@ -338,11 +340,15 @@ function moveFolder(b) {
 /* ===================== impor file & folder ===================== */
 const SUPPORTED = /\.(pdf|epub|docx|txt|text|md|markdown|html?|xhtml|mobi|azw3?|kf8|prc|fb2|fbz|cbz)$|\.fb2\.zip$/i;
 function openImport() {
-  const sh = openSheet(`<h3>Tambah ke rak</h3>
-    <button class="import-opt" data-imp="file"><svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/></svg><span><b>Pilih file</b><small>Satu atau beberapa file sekaligus</small></span></button>
-    <button class="import-opt" data-imp="folder"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><span><b>Pilih folder</b><small>Semua buku di dalamnya masuk rak, dan file baru ikut masuk otomatis</small></span></button>`);
+  const folders = [...new Set(books.map(topFolder).filter(n => n && n !== 'Situs web'))];
+  const sh = openSheet(`<h3>Tambah buku</h3>
+    <div class="imp-grid"><button class="imp-tile mint" data-imp="file"><svg viewBox="0 0 24 24"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6"/><path d="M12 12v6M9 15h6"/></svg><b>Pilih file</b><small>Satu atau beberapa buku</small></button>
+    <button class="imp-tile" data-imp="folder"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg><b>Pilih folder</b><small>File baru masuk otomatis</small></button></div>
+    <p class="imp-fmt">PDF · EPUB · MOBI · AZW3 · FB2 · CBZ · DOCX · TXT · HTML</p>
+    ${folders.length ? `<button class="imp-folders" data-imp="scan"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/></svg><span><b>Folder tersambung</b><small>${esc(folders.slice(0, 4).join(' · '))}</small></span><em>Pindai</em></button>` : ''}`);
   sh.querySelector('[data-imp=file]').onclick = () => { closeSheet(); $('#fileInput').click(); };
   sh.querySelector('[data-imp=folder]').onclick = () => { closeSheet(); pickFolder(); };
+  const sc = sh.querySelector('[data-imp=scan]'); if (sc) sc.onclick = () => { closeSheet(); autoScanAt = 0; toast('Memeriksa folder…', null, null, 2500); autoScan(true); };
 }
 $('#fileInput').addEventListener('change', async e => {
   const files = [...e.target.files]; e.target.value = '';
@@ -485,7 +491,7 @@ function loadFont(k) {
 }
 function fontPicker() {
   const cur0 = fontKey(); Object.keys(FONTS).forEach(loadFont);
-  return `<div class="font-grid">${Object.entries(FONTS).map(([k, v]) => `<button data-k="rfont" data-v="${k}" class="font-opt ${k === cur0 ? 'on' : ''}"><span style="font-family:${v.f.replace(/"/g, '&quot;')}">Aa Bb</span><small>${v.n}</small></button>`).join('')}</div>`;
+  return `<div class="font-grid">${Object.entries(FONTS).map(([k, v]) => `<button data-k="rfont" data-v="${k}" class="font-opt ${k === cur0 ? 'on' : ''}"><span style="font-family:${v.f.replace(/"/g, '&quot;')}">Aa<i class="bb"> Bb</i></span><small>${v.n}</small></button>`).join('')}</div>`;
 }
 const ALIGN_SVG = { left: '<path d="M2 4h20M2 9h13M2 14h20M2 19h11"/>', center: '<path d="M2 4h20M5.5 9h13M2 14h20M6.5 19h11"/>', justify: '<path d="M2 4h20M2 9h20M2 14h20M2 19h12"/>' };
 function alignPicker() {
@@ -687,6 +693,7 @@ function openTextSettings(view) {
     <div class="set-row"><span class="lbl">Tema baca</span></div>${paperPicker()}
     ${view === rv && rv && rv.doc && (rv.doc.isPdf || rv.doc.pages) ? `<div class="set-row"><span class="lbl">${rv.doc.isPdf ? 'Halaman PDF' : 'Halaman komik'}</span><div class="opts">${o('pdfMode', 'page', 'Per halaman')}${o('pdfMode', 'scroll', 'Gulir terus')}</div></div>` : ''}
     <div class="set-row"><span class="lbl">Terjemahan<small>Ambil ulang terjemahan yang belum selesai</small></span><button class="btn" id="retryTr">Coba lagi</button></div>`);
+  sh.classList.add('aa-sheet');
   const r = sh.querySelector('#szRange');
   r.oninput = () => { Settings.set('rsize', +r.value); sh.querySelector('#szLbl').textContent = r.value + 'px'; applyReaderVars(); view && view.relayout(); frameZoom(); };
   sh.querySelectorAll('[data-k]').forEach(b => b.onclick = () => {
@@ -807,6 +814,11 @@ function ensureWv() {
   });
 }
 function showPane(which) { $('#webArea').hidden = which !== 'baca'; $('#webFrameWrap').hidden = which !== 'asli'; }
+const SITE_COL = ['#3D405B', '#B23A48', '#264653', '#7B2D26', '#C9A227', '#E07A5F', '#5E8C61', '#6D28D9'];
+function siteTile(u, t, d) {
+  const l = (String(t).replace(/^www\./, '').trim()[0] || '?').toUpperCase();
+  return `<button class="site" data-url="${esc(u)}"><span class="site-ic" style="background:${SITE_COL[hash(u) % SITE_COL.length]}">${esc(l)}</span><b>${esc(t)}</b><small>${esc(d)}</small></button>`;
+}
 function webStart() {
   ensureWv(); stopFrame(); showPane('baca');
   wv.doc = null; wv.blocks = []; wv.els = []; wv.gen++; web.cur = null;
@@ -815,9 +827,9 @@ function webStart() {
   const hist = Settings.get('webHist') || [];
   wv.inner.innerHTML = `<div class="web-start"><h2 class="web-title">Jelajahi web,<br><em>langsung terjemah.</em></h2>
     <form id="webStartForm" class="start-form" autocomplete="off"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg><label for="webStartUrl" class="sr">Alamat situs atau kata pencarian</label><input id="webStartUrl" type="text" inputmode="url" enterkeyhint="go" placeholder="Ketik alamat situs atau cari…" spellcheck="false" autocapitalize="off"></form>
-    <p class="start-hint">Situs dibuka seperti aslinya dan langsung diterjemahkan.</p>
-    ${hist.length ? `<h3>Terakhir dibuka</h3><div class="site-list">${hist.slice(0, 6).map(h => `<button class="site" data-url="${esc(h.u)}"><b>${esc(h.t || h.u)}</b><small>${esc(host(h.u))}</small></button>`).join('')}</div>` : ''}
-    <h3>Coba situs ini</h3><div class="site-list">${SITES.map(s => `<button class="site" data-url="${esc(s.u)}"><b>${esc(s.t)}</b><small>${esc(s.d)}</small></button>`).join('')}</div></div>`;
+    <div class="start-chips">${window.JBNative ? `<span class="chip ${Settings.get('adblock') !== false ? 'on' : ''}"><svg viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6z"/><path d="M8.5 12l2.5 2.5 4.5-5"/></svg>Blokir iklan ${Settings.get('adblock') !== false ? 'aktif' : 'mati'}</span>` : ''}<span class="chip">${Settings.get('lang') === 'en' ? 'ID → EN' : 'EN → ID'}</span></div>
+    ${hist.length ? `<h3 class="kicker">TERAKHIR DIBUKA</h3><div class="site-grid">${hist.slice(0, 6).map(h => siteTile(h.u, h.t || host(h.u), host(h.u))).join('')}</div>` : ''}
+    <h3 class="kicker">COBA SITUS INI</h3><div class="site-grid">${SITES.map(s => siteTile(s.u, s.t, s.d)).join('')}</div></div>`;
   $('#webUrl').value = '';
   $('#webStartForm').onsubmit = e => { e.preventDefault(); const v = $('#webStartUrl').value; if (v.trim()) webLoad(v); };
   updWebBtns();
@@ -1269,7 +1281,7 @@ function renderSettings() {
   const sw = (k) => `<button class="switch" role="switch" data-sw="${k}" aria-checked="${!!s[k]}" aria-label="${k}"></button>`;
   $('#settingsBody').innerHTML = `
     <div class="set-h">Tampilan</div><div class="set-group">
-      <div class="set-row"><span class="lbl">Tema<small>${esc(t.name)} · ${esc(t.trait)}</small></span><button class="btn" id="goThemes">Ganti</button></div>
+      <button class="theme-row" id="goThemes"><span class="theme-sw"></span><span class="lbl"><b>Tema: ${esc(t.name)}</b><small>${Themes.list.length} tema · ketuk untuk ganti</small></span><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
       <div class="set-row"><span class="lbl">Mode warna</span><div class="opts">${o('mode', 'auto', 'Otomatis')}${o('mode', 'light', 'Terang')}${o('mode', 'dark', 'Gelap')}</div></div>
       <div class="set-row"><span class="lbl">Kurangi gerakan<small>Matikan animasi latar dan efek</small></span>${sw('calm')}</div>
     </div>

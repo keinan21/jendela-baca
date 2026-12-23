@@ -645,3 +645,93 @@ body.ereader #s-reader .reader-foot{margin:0;border-radius:18px 18px 0 0}
 #s-home.tighter .hero{--hh:clamp(200px,32dvh,320px)}
 .hero-cover{width:min(clamp(92px,26vw,170px),calc((var(--hh) - 100px) / 1.43))}
 @media (min-width:760px){.hscroll{scroll-padding-inline:40px}}
+
+/* ---- v16: penyesuaian detail agar sama dengan mockup B ---- */
+/* Lembar Tambah buku */
+.imp-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.imp-tile{border-radius:20px;padding:18px;display:flex;flex-direction:column;align-items:flex-start;gap:8px;text-align:left;background:var(--glass);border:1px solid var(--glass-b);color:var(--text)}
+.imp-tile svg{width:28px;height:28px;color:var(--accent)}
+.imp-tile b{font-size:16px}.imp-tile small{font-size:12px;color:var(--muted)}
+.imp-tile.mint{background:var(--accent);color:var(--on);border-color:var(--accent)}
+.imp-tile.mint svg,.imp-tile.mint small{color:var(--on)}
+.imp-fmt{margin:2px 2px 0;font-size:12px;color:var(--muted);line-height:1.6}
+.imp-folders{display:flex;align-items:center;gap:12px;width:100%;text-align:left;border-radius:16px;padding:12px 14px;background:var(--glass);border:1px solid var(--glass-b);color:var(--text)}
+.imp-folders svg{width:20px;height:20px;color:var(--accent);flex:none}
+.imp-folders span{flex:1;min-width:0;display:flex;flex-direction:column}.imp-folders small{font-size:12px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.imp-folders em{font-style:normal;font-weight:700;color:var(--accent);font-size:13px}
+
+/* Browser beranda */
+#s-browser.start .reader-area{background:radial-gradient(120% 50% at 20% 0%,color-mix(in srgb,var(--accent) 22%,transparent),transparent 60%),radial-gradient(90% 40% at 90% 0%,color-mix(in srgb,#6D28D9 30%,transparent),transparent 60%)}
+.start-chips{display:flex;gap:8px;flex-wrap:wrap}
+.start-chips .chip{display:inline-flex;align-items:center;gap:6px;height:36px;padding:0 14px;font-size:13px;font-weight:700}
+.start-chips .chip svg{width:15px;height:15px}
+.web-start h3.kicker{font-size:11px;letter-spacing:.16em;color:var(--accent);margin:6px 0 0;font-weight:700}
+.site-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+@media (min-width:700px){.site-grid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.site-grid .site{display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:14px;min-width:0;text-align:left;border-radius:18px}
+.site-ic{width:38px;height:38px;border-radius:12px;display:grid;place-items:center;font-weight:700;color:#fff;font-size:16px}
+.site-grid .site b{font-size:13px;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.site-grid .site small{font-size:11px;color:var(--muted);max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* Layar utama (tab): judul besar, tanpa tombol kembali */
+#s-vocab > .bar [data-back],#s-settings > .bar [data-back]{display:none}
+#s-vocab > .bar .bar-title,#s-settings > .bar .bar-title{font-size:28px;padding-left:8px}
+#s-vocab > .bar,#s-settings > .bar{min-height:72px;padding-top:calc(14px + var(--safe-t))}
+
+/* Kosakata */
+.tabs{background:transparent;padding:0;display:flex;gap:8px;grid-template-columns:none}
+.tabs button{height:36px;border-radius:99px;padding:0 14px;background:var(--glass);border:1px solid var(--glass-b);flex:none}
+.tabs button.on{background:var(--accent);border-color:var(--accent)}
+.due{flex-direction:row;align-items:center;gap:14px;border-radius:22px;padding:18px;background:linear-gradient(135deg,color-mix(in srgb,var(--accent) 40%,#0B2E25),color-mix(in srgb,var(--accent) 14%,#08140F))}
+.due span{display:flex;flex-direction:column;gap:4px}
+.due span::before{content:"LATIHAN HARI INI";font-size:11px;font-weight:700;letter-spacing:.14em;color:var(--accent)}
+.due b{font-size:20px;color:#fff}.due small{color:color-mix(in srgb,#fff 75%,transparent)}
+.due .btn{width:56px;height:56px;border-radius:50%;padding:0;font-size:0;flex:none;background:var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2306140F' stroke-width='2' stroke-linecap='round'%3E%3Crect x='4' y='6' width='13' height='15' rx='2'/%3E%3Cpath d='M8 3h11a2 2 0 0 1 2 2v12'/%3E%3C/svg%3E") center/24px no-repeat}
+.vitem{padding:4px 6px 4px 4px;align-items:center}
+.vitem .vi{padding:10px}
+.vitem .icon-btn{background:transparent;border:0;color:var(--accent)}
+
+/* Kartu latihan */
+.fcard{border-radius:30px;background:linear-gradient(160deg,color-mix(in srgb,var(--accent) 10%,var(--bg2)),var(--bg1));border:1px solid var(--glass-b);box-shadow:0 30px 60px rgba(0,0,0,.45)}
+.fcard b,.fcard .w{font-family:Fraunces,Georgia,serif}
+.cards-body .btn{border-radius:18px;height:52px}
+
+/* Pengaturan */
+.theme-row{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:14px;border-radius:20px;background:var(--glass);border:1px solid var(--glass-b);color:var(--text);margin-bottom:4px}
+.theme-row .theme-sw{width:50px;height:50px;border-radius:16px;flex:none;background:radial-gradient(circle at 30% 30%,var(--accent),var(--bg2));border:2px solid var(--accent)}
+.theme-row .lbl{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.theme-row .lbl b{font-size:15px}.theme-row .lbl small{color:var(--muted);font-size:12px}
+.theme-row svg{width:20px;height:20px;color:var(--muted)}
+.set-group{background:transparent;border:0;display:flex;flex-direction:column;gap:8px;padding:0}
+.set-group > .set-row{background:var(--glass);border-radius:16px;padding:13px 14px;border:0}
+
+/* Pilih tema: 3 kolom ringkas di HP */
+@media (max-width:600px){.theme-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.tcard{height:132px;padding:8px}.tcard b{font-size:12px}.tcard small{display:none}}
+
+/* Dialog */
+.dlg{text-align:center;display:flex;flex-direction:column;align-items:center;gap:8px;padding:24px}
+.dlg-ic{width:60px;height:60px;border-radius:50%;display:grid;place-items:center;background:color-mix(in srgb,var(--accent) 15%,transparent);color:var(--accent)}
+.dlg-ic.danger{background:rgba(255,122,122,.14);color:#FF7A7A}
+.dlg-ic svg{width:26px;height:26px}
+.dlg .acts{width:100%;display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}
+.dlg .acts .btn{height:50px}
+
+/* Membaca: bilah bawah ikon + tombol putar bulat di tengah */
+#s-reader .reader-foot .tool span{display:none}
+#s-reader .reader-foot .tool{min-width:44px;height:44px;border-radius:50%;background:transparent;border:0}
+#s-reader .reader-foot #rdSpeak{width:52px;height:52px;border-radius:50%;background:var(--accent);color:var(--on);box-shadow:0 8px 20px color-mix(in srgb,var(--accent) 35%,transparent)}
+#s-reader .reader-foot #rdSpeak svg{fill:currentColor}
+
+/* Lembar Aa: ringkas seperti mockup */
+.aa-sheet .font-grid{grid-template-columns:repeat(6,minmax(0,1fr));gap:6px}
+.aa-sheet .font-opt{min-height:56px;padding:6px 2px;border-radius:14px}
+.aa-sheet .font-opt span{font-size:17px}.aa-sheet .font-opt small{font-size:9.5px}
+.aa-sheet .align-seg{grid-template-columns:repeat(3,minmax(0,1fr))}
+.aa-sheet .align-seg button{min-height:46px;flex-direction:row;gap:6px;border-radius:99px}
+.aa-sheet .paper-grid{display:flex;justify-content:space-between;gap:4px}
+.aa-sheet .paper-opt{min-height:0;border:0;background:transparent;padding:0;gap:4px}
+.aa-sheet .paper-opt span{width:44px;height:44px;border-radius:14px}
+.aa-sheet .paper-opt.on span{outline:2px solid var(--accent);outline-offset:2px}
+.aa-sheet .paper-opt.on{box-shadow:none}
+.aa-sheet .set-row .lbl{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--accent);font-weight:700}
+.font-opt .bb{font-style:normal}.aa-sheet .font-opt .bb{display:none}
