@@ -1,6 +1,6 @@
 /* Jendela Baca service worker: network-first untuk file aplikasi */
-const CACHE = 'jendela-baca-v12';
-const CORE = ['./', 'index.html', 'css/app.css?v=12', 'js/store.js?v=12', 'js/translate.js?v=12', 'js/parsers.js?v=12', 'js/themes.js?v=12', 'js/readerview.js?v=12', 'js/app.js?v=12', 'manifest.json', 'icon.svg', 'icons/icon-192.png'];
+const CACHE = 'jendela-baca-v13';
+const CORE = ['./', 'index.html', 'css/app.css?v=13', 'js/store.js?v=13', 'js/translate.js?v=13', 'js/parsers.js?v=13', 'js/themes.js?v=13', 'js/readerview.js?v=13', 'js/app.js?v=13', 'manifest.json', 'icon.svg', 'icons/icon-192.png'];
 const LAZY = ['vendor/pdf.min.js', 'vendor/pdf.worker.min.js', 'vendor/jszip.min.js', 'vendor/mammoth.browser.min.js', 'vendor/foliate-mobi-fb2.min.js'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE).then(() => c.addAll(LAZY).catch(() => {}))).then(() => self.skipWaiting()));

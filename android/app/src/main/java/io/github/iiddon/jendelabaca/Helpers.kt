@@ -236,16 +236,35 @@ class ScreenTranslator(private val act: Activity, private val overlay: FrameLayo
                     if (box.left < 0) box.offset(-box.left, 0); if (W > 0 && box.right > W) box.offset(W - box.right, 0)
                     box.left = maxOf(0, box.left); box.top = maxOf(0, box.top)
                     val pad = act.dp(3f).toInt()
+                    // satu kata tidak boleh terpotong ke baris berikutnya: ukuran huruf maksimum dibatasi
+                    // sehingga kata terpanjang muat satu baris; kalau terlalu sempit, kotak dilebarkan.
+                    val face = android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD)
+                    val sp = act.resources.displayMetrics.scaledDensity
+                    val paint = android.graphics.Paint().apply { typeface = face; textSize = sp } // 1sp
+                    val longest = r.split(Regex("\\s+")).maxByOrNull { paint.measureText(it) } ?: r
+                    val wordPx1 = maxOf(1f, paint.measureText(longest))
+                    val minSp = 8
+                    var inner = box.width() - pad * 2 - act.dp(2f).toInt()
+                    if (inner < wordPx1 * minSp) {
+                        val need = (wordPx1 * minSp).toInt() - inner + 2
+                        box.inset(-(need / 2 + 1), 0)
+                        if (box.left < 0) box.offset(-box.left, 0); if (W > 0 && box.right > W) box.offset(W - box.right, 0)
+                        box.left = maxOf(0, box.left); if (W > 0) box.right = minOf(W, box.right)
+                        inner = box.width() - pad * 2 - act.dp(2f).toInt()
+                    }
+                    val fitSp = (inner / wordPx1).toInt()
+                    val maxSp = maxOf(6, minOf(20, fitSp)); val loSp = minOf(6, maxSp)
                     val tv = TextView(act)
                     tv.text = r
                     tv.setTextColor(Color.BLACK)
                     tv.gravity = Gravity.CENTER
-                    tv.typeface = android.graphics.Typeface.create("sans-serif-condensed", android.graphics.Typeface.BOLD)
+                    tv.typeface = face
                     tv.setPadding(pad, pad, pad, pad)
                     tv.breakStrategy = android.text.Layout.BREAK_STRATEGY_BALANCED
                     tv.hyphenationFrequency = android.text.Layout.HYPHENATION_FREQUENCY_NONE
                     tv.background = GradientDrawable().apply { setColor(Color.argb(250, 255, 255, 255)); cornerRadius = act.dp(10f) }
-                    tv.setAutoSizeTextTypeUniformWithConfiguration(6, 20, 1, TypedValue.COMPLEX_UNIT_SP)
+                    if (maxSp > loSp) tv.setAutoSizeTextTypeUniformWithConfiguration(loSp, maxSp, 1, TypedValue.COMPLEX_UNIT_SP)
+                    else tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, maxSp.toFloat())
                     val lp = FrameLayout.LayoutParams(box.width(), maxOf(box.height(), act.dp(20f).toInt()))
                     lp.leftMargin = box.left; lp.topMargin = box.top
                     if (H > 0 && lp.topMargin + lp.height > H) lp.topMargin = maxOf(0, H - lp.height)

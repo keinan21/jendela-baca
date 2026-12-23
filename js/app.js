@@ -1,5 +1,5 @@
 /* Jendela Baca — aplikasi utama */
-const VERSION = 12, VERSION_DATE = '24 Des 2026';
+const VERSION = 13, VERSION_DATE = '24 Des 2026';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -19,7 +19,10 @@ const FMT = { pdf: 'PDF', epub: 'EPUB', docx: 'DOCX', txt: 'TXT', html: 'HTML', 
 let toastT = null;
 function toast(msg, action, fn, ms = 3200) {
   const t = $('#toast'); t.innerHTML = '';
-  const s = document.createElement('span'); s.textContent = msg; t.appendChild(s);
+  // tiap bagian kalimat (dipisah " · ") tidak dipotong di tengah
+  const s = document.createElement('span'); s.className = 'tmsg';
+  String(msg).split(' · ').forEach((p, i) => { if (i) s.append(' · '); const n = document.createElement('span'); n.className = 'nw'; n.textContent = p; s.appendChild(n); });
+  t.appendChild(s);
   if (action) { const b = document.createElement('button'); b.textContent = action; b.onclick = () => { hideToast(); fn && fn(); }; t.appendChild(b); }
   t.hidden = false; clearTimeout(toastT); toastT = setTimeout(hideToast, ms);
 }
@@ -225,13 +228,13 @@ function renderShelf() {
   const view = Settings.get('shelfView') || 'grid';
   $$('.view-seg [data-view]').forEach(b => b.classList.toggle('on', b.dataset.view === view));
   const all = sortBooks(by, asc);
-  $('#shelfTools').innerHTML = `<button class="chip on" id="sortBtn"><svg viewBox="0 0 24 24"><path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4"/></svg>${SORTS[by]} · ${sortLabel(by, asc)}</button><span class="shelf-count">${all.length} buku</span>${hasFolders() ? `<button class="chip" id="scanAll" aria-label="Pindai ulang semua folder"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/></svg>Pindai</button>` : ''}`;
+  $('#shelfTools').innerHTML = `<button class="chip on" id="sortBtn"><svg viewBox="0 0 24 24"><path d="M7 4v16M3 16l4 4 4-4M17 20V4M13 8l4-4 4 4"/></svg>${SORTS[by]} · ${sortLabel(by, asc)}</button>${hasFolders() ? `<button class="chip" id="scanAll" aria-label="Pindai ulang semua folder"><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/></svg>Pindai</button>` : ''}`;
   const names = [...new Set(all.map(topFolder).filter(Boolean))].sort((a, b) => a.localeCompare(b));
   if (shelfFolder && shelfFolder !== '__none' && !names.includes(shelfFolder)) shelfFolder = '';
   const chip = (v, l, n) => `<button class="chip ${shelfFolder === v ? 'on' : ''}" data-folder="${esc(v)}">${v && v !== '__none' ? '<svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>' : ''}${esc(l)} · ${n}</button>`;
   const loose = all.filter(b => !topFolder(b)).length;
   $('#shelfFolders').innerHTML = names.length ? `<div class="folder-chips">${chip('', 'Semua', all.length)}${names.map(n => chip(n, n, all.filter(b => topFolder(b) === n).length)).join('')}${loose ? chip('__none', 'Tanpa folder', loose) : ''}</div>` +
-    (shelfFolder && shelfFolder !== '__none' && shelfFolder !== 'Situs web' ? `<div class="folder-bar"><span>Folder <b style="color:var(--text)">${esc(shelfFolder)}</b></span><button class="btn" id="rescan">Cek file baru</button></div>` : '') : '';
+    '' : '';
   const list = !shelfFolder ? all : all.filter(b => shelfFolder === '__none' ? !topFolder(b) : topFolder(b) === shelfFolder);
   const g = $('#shelfGrid'); g.className = 'shelf-grid view-' + view;
   const menu = b => `<button class="menu" data-menu="${b.id}" aria-label="Pilihan untuk ${esc(b.title)}">${SVG.dots}</button>`;
@@ -245,6 +248,7 @@ $$('.view-seg [data-view]').forEach(b => b.onclick = () => { Settings.set('shelf
 const hasFolders = () => books.some(b => { const t = topFolder(b); return t && t !== 'Situs web'; });
 $('#shelfTools').addEventListener('click', e => {
   if (e.target.closest('#sortBtn')) openSortSheet();
+  if (e.target.closest('#scanAll') && !window.JBNative && shelfFolder && !['__none', 'Situs web'].includes(shelfFolder)) { rescanFolder(shelfFolder); return; }
   if (e.target.closest('#scanAll')) { autoScanAt = 0; toast('Memeriksa folder…', null, null, 2500); autoScan(true).then(() => setTimeout(() => { if (!window.JBNative && cur() === 'shelf' && !document.querySelector('.toast.show [data-act]')) toast('Folder sudah diperiksa', null, null, 2500); }, 300)); }
 });
 function openSortSheet() {
@@ -394,7 +398,7 @@ async function importFiles(items, { openLast = false, folder = null, quiet = fal
   if (openLast && last) { openBook(last); return; }
   if (drmName && items.length === 1) { toast(`${drmName}: buku ini dilindungi DRM Kindle, jadi hanya bisa dibuka di aplikasi Kindle`, null, null, 6000); return; }
   if (items.length === 1 && failed) { toast(`${items[0].file.name} tidak bisa dibuka`, null, null, 4500); return; }
-  const parts = [`${added} buku ditambahkan`]; if (skipped) parts.push(`${skipped} sudah ada`); if (failed) parts.push(`${failed} gagal dibaca`);
+  const parts = [added ? `${added} buku ditambahkan` : 'Tidak ada buku baru']; if (skipped) parts.push(`${skipped} sudah ada di rak`); if (failed) parts.push(`${failed} gagal dibaca`);
   if (folder != null) { shelfFolder = folder; if (cur() !== 'shelf') show('shelf'); else renderShelf(); }
   else if (cur() === 'home') renderHome(); else if (cur() === 'shelf') renderShelf();
   toast(parts.join(' · '), null, null, 4500);

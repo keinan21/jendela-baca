@@ -506,3 +506,8 @@ body.ereader #s-reader .reader-wrap{flex:1;min-height:0}
 body.ereader #s-reader .rd-inner{padding-top:calc(64px + var(--safe-t,0px));padding-bottom:120px}
 body.ereader #s-reader.bars-off .reader-bar{transform:translateY(-110%);opacity:0;pointer-events:none}
 body.ereader #s-reader.bars-off .reader-foot{transform:translateY(110%);opacity:0;pointer-events:none}
+/* v13: toast tidak memotong kalimat, rak tanpa bilah folder */
+.toast .tmsg{text-wrap:balance;line-height:1.35}
+.toast .nw{white-space:nowrap}
+.toast{width:max-content}
+#shelfTools #scanAll{margin-left:auto}
