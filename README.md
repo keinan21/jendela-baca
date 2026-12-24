@@ -6,19 +6,40 @@ Aplikasi baca dengan terjemahan langsung Inggris → Indonesia.
 - **Browser**: mode **Asli** menampilkan situs seperti aslinya dengan teks yang diterjemahkan; mode **Baca** hanya isi artikel. Situs yang isinya dimuat lewat skrip otomatis dibuka di Mode Baca. Ikon ↗ membuka situs lewat Google Terjemahan.
 - **Kamus ketuk kata**: tekan lama sebuah kata untuk melihat arti, pengucapan, dan menyimpannya ke Kosakata.
 - **Kosakata & kartu kilat**, **highlight & catatan**, **baca keras**, **rak buku** yang mengingat posisi terakhir.
-- 26 **tema hidup** (termasuk Kontras Tinggi dan Ramah Buta Warna), mode terang/gelap/otomatis, bisa dipasang sebagai aplikasi (PWA).
+- 4 tema tenang: **Terang**, **Gelap**, **Sepia**, dan **Kontras Tinggi**, bisa dipasang sebagai aplikasi (PWA).
+- **Mesin terjemahan**: Google Terjemahan (bawaan, gratis, tanpa kunci) atau **model AI** lewat API OpenAI-compatible dengan kunci API sendiri (BYOK).
 
-Buka: https://iiddon.github.io/jendela-baca/
+Buka: https://keinan21.github.io/jendela-baca/
 
-File disimpan hanya di perangkat. Teks dikirim ke layanan terjemahan Google untuk diterjemahkan; situs web diambil lewat r.jina.ai.
-Pustaka: pdf.js (Apache-2.0), JSZip (MIT), mammoth.js (BSD-2).
+Fork dari [iiddon/jendela-baca](https://github.com/iiddon/jendela-baca). File disimpan hanya di perangkat. Untuk Google Terjemahan, teks dikirim ke layanan Google; situs web diambil lewat r.jina.ai. Pustaka: pdf.js (Apache-2.0), JSZip (MIT), mammoth.js (BSD-2).
+
+## Mesin terjemahan AI (BYOK)
+
+Di **Pengaturan → Terjemahan → Mesin terjemahan**, pilih **Model AI**. Bawaannya **Index-Translate** (gratis, tanpa API key); untuk penyedia lain, isi API key sendiri. Semua permintaan dikirim langsung dari browser ke penyedia yang dipilih; tidak ada server perantara.
+
+Penyedia yang tersedia:
+
+| Penyedia | URL dasar bawaan | Gratis? |
+|---|---|---|
+| OpenRouter | `https://openrouter.ai/api/v1` | Ada model gratis (`google/gemma-4-31b-it:free`) |
+| Index-Translate (Bilibili) | `https://index-translate.bilibili.com/v1` | Gratis, tanpa API key (`Index-Translate-9B`) |
+| Cohere | `https://api.cohere.ai/compatibility/v1` | Kuota trial terbatas (`north-small-translate-1.0`) |
+| Vercel AI Gateway | `https://ai-gateway.vercel.sh/v1` | Kredit gratis terbatas, butuh kartu |
+| Google Gemini | `https://generativelanguage.googleapis.com/v1beta/openai` | Kuota gratis harian terbatas |
+| Groq | `https://api.groq.com/openai/v1` | Kuota gratis harian terbatas |
+| Requesty | `https://router.requesty.ai/v1` | Ada model gratis, kuota harian terbatas |
+| Mistral AI | `https://api.mistral.ai/openai/v1` | Berbayar (perlu kredit) |
+| Lainnya | bebas (OpenAI-compatible) | Tergantung server sendiri (LiteLLM, Ollama, LM Studio, dll.) |
+
+- **URL dasar bisa diubah untuk semua penyedia**, misalnya untuk memakai proxy sendiri. Model terjemahan dikirim dalam batch JSON `{"texts":[...]}` dan diminta membalas `{"translations":[...]}` dengan prompt semantik bawaan.
+- Saat lembar dibuka, daftar model diambil otomatis dari `GET {baseUrl}/models` bila URL dan kunci tersedia (Mistral memakai `https://api.mistral.ai/v1/models`). Ada tombol muat ulang, kotak cari, saran model bawaan, dan input manual bila daftar gagal dimuat.
+- **API key disimpan di `localStorage` perangkat** dan bisa dibaca oleh siapa pun yang memakai perangkat atau bisa menjalankan skrip di halaman ini. Jangan pakai kunci dengan izin berlebihan; ada tombol **Hapus kunci**. Ini bukan pengganti penyimpanan rahasia di server.
+- Jika model AI gagal (jaringan, CORS, kunci ditolak, kuota habis), terjemahan otomatis memakai Google sebagai cadangan (bisa dimatikan). Cache terjemahan dipisahkan per penyedia + model + URL.
+- **Kamus ketuk kata dan deteksi bahasa tetap memakai Google.** Gaya terjemahan dan glosarium belum tersedia.
+- Beberapa penyedia mungkin memblokir permintaan langsung dari browser karena CORS (misalnya Vercel saat kunci ditolak); gunakan proxy sendiri lewat kolom URL dasar bila perlu.
 
 ## Aplikasi Android (APK)
 
-Unduh: https://iiddon.github.io/jendela-baca/apk/jendela-baca.apk
+Kode Android ada di folder `android/` dan tetap proyek Kotlin yang sama (bukan Capacitor). Bagian web dimuat dari GitHub Pages. Versi APK di `apk/` masih versi upstream; dukungan native untuk mesin AI dan build APK lewat GitHub Actions belum disertakan di perubahan web ini.
 
-- Situs dibuka utuh di dalam aplikasi (skrip situs berjalan), lalu teksnya diterjemahkan langsung, termasuk teks yang muncul belakangan.
-- Tombol **Gambar** / **Terjemahkan gambar** membaca tulisan di layar (Google ML Kit, di HP) lalu menempelkan terjemahannya di atas gambar.
-- Bagian utama aplikasi tetap dimuat dari GitHub Pages, jadi update web langsung terpakai. APK hanya perlu dipasang ulang bila bagian Android berubah (aplikasi memberi tahu).
-- Kode Android ada di folder `android/`. Build: `cd android && ./gradlew assembleRelease`.
 - Kunci tanda tangan APK (`android/keystore/jendela-baca.jks`) tidak disimpan di repo. Kunci yang sama diperlukan agar update bisa dipasang di atas versi lama.

@@ -60,9 +60,10 @@ const DB = (() => {
 const Settings = (() => {
   const KEY = 'jb-settings';
   const DEF = {
-    v: 1, theme: 'galeri', mode: 'auto', rsize: 17, rfont: 'serif', rlh: 1.65, ralign: 'left', adblock: true, paper: 'theme',
+    v: 1, theme: 'terang', mode: 'auto', rsize: 17, rfont: 'serif', rlh: 1.65, ralign: 'left', adblock: true, paper: 'theme',
     sound: true, calm: false, rate: 1, points: 0, lang: 'id', shelfSort: 'opened',
-    webHist: [], firstRun: true, pdfMode: 'scroll'
+    webHist: [], firstRun: true, pdfMode: 'scroll',
+    trEngine: 'google', trProvider: 'index', trKeys: {}, trModels: {}, trBaseUrls: {}, trCustomUrl: '', trFallback: true
   };
   let s;
   try { s = Object.assign({}, DEF, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) { s = Object.assign({}, DEF); }

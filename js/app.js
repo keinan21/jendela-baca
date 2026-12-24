@@ -1,5 +1,5 @@
 /* Jendela Baca — aplikasi utama */
-const VERSION = 16, VERSION_DATE = '24 Des 2026';
+const VERSION = 17, VERSION_DATE = '24 Des 2026';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -10,7 +10,11 @@ const SVG = {
   book: '<svg viewBox="0 0 24 24"><path d="M4 19V5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-2z"/><path d="M8 7h6"/></svg>',
   stop: '<svg viewBox="0 0 24 24" class="fill"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>',
   play: '<svg viewBox="0 0 24 24" class="fill"><path d="M8 5v14l11-7z"/></svg>',
-  globe: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg>'
+  globe: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg>',
+  spark: '<svg viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M18 15l.7 2.3L21 18l-2.3.7L18 21l-.7-2.3L15 18l2.3-.7z"/></svg>',
+  eye: '<svg viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.6"/></svg>',
+  eyeOff: '<svg viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 6.2A9.6 9.6 0 0 1 12 6c6.5 0 10 6 10 6a17 17 0 0 1-3.1 3.6M6.3 8.1A16.7 16.7 0 0 0 2 12s3.5 6 10 6a9.8 9.8 0 0 0 4-.8"/><path d="M9.9 9.9a2.6 2.6 0 0 0 3.7 3.7"/></svg>',
+  refresh: '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></svg>'
 };
 const COVER_COLORS = [['#3D6AE0', '#7A4FD8'], ['#2F8F83', '#1E5E7A'], ['#D9675A', '#9C3D6B'], ['#E09A3D', '#B4532A'], ['#4C9A4A', '#2D6A4F'], ['#5A67D8', '#2C3E8F'], ['#C2185B', '#7B1FA2'], ['#00838F', '#1565C0']];
 const FMT = { pdf: 'PDF', epub: 'EPUB', docx: 'DOCX', txt: 'TXT', html: 'HTML', web: 'WEB', mobi: 'MOBI', azw3: 'AZW3', fb2: 'FB2', fbz: 'FB2', cbz: 'CBZ' };
@@ -118,10 +122,9 @@ addEventListener('keydown', e => { if (e.key === 'Escape') { e.preventDefault();
 armBack(false);
 
 let exitOpen = false;
-function anyOverlay() { return dlgOpen() || sheetOpen() || !!previewTheme; }
+function anyOverlay() { return dlgOpen() || sheetOpen(); }
 async function onBack() {
   if (dlgOpen()) { closeDlg(false); return; }
-  if (previewTheme) { cancelPreview(); return; }
   if (sheetOpen()) { closeSheet(); return; }
   const s = cur();
   if (s === 'cards' && cardsState && cardsState.i < cardsState.q.length) {
@@ -171,40 +174,36 @@ function sortBooks(by, asc) {
 }
 const fmtSize = n => !n ? '—' : n < 1024 ? n + ' B' : n < 1048576 ? Math.max(1, Math.round(n / 1024)) + ' KB' : (n / 1048576).toFixed(1).replace('.', ',') + ' MB';
 function bookPct(b) { return Math.round((b.pct || 0) * 100); }
-/* Beranda harus muat satu layar: kecilkan sampul bertahap bila ruang kurang (mis. ukuran huruf HP diperbesar) */
-function fitHome() {
-  const sc = $('#s-home'), hb = $('#s-home .home-body'); if (!sc || sc.hidden || !hb) return;
-  const over = () => hb.scrollHeight > hb.clientHeight + 1 || sc.scrollHeight > sc.clientHeight + 1;
-  sc.classList.remove('tight', 'tighter', 'one-row');
-  if (!over()) return;
-  sc.classList.add('one-row'); if (!over()) return;
-  sc.classList.add('tight'); if (!over()) return;
-  sc.classList.add('tighter');
-}
-addEventListener('resize', () => { clearTimeout(fitHome.t); fitHome.t = setTimeout(fitHome, 120); });
 async function renderHome() {
   const recent = sortBooks('date', false);
   const c = recent.filter(b => b.opened).find(b => (b.pct || 0) < 0.995) || recent.find(b => b.opened) || recent[0];
-  const box = $('#continueBox'), bg = $('#heroBg');
+  const box = $('#continueBox');
   if (c) {
-    const col = COVER_COLORS[hash(c.title || c.id) % COVER_COLORS.length];
-    bg.style.cssText = c.cover ? `background-image:url("${c.cover}")` : `background:radial-gradient(circle at 30% 30%,${col[0]},transparent 65%),radial-gradient(circle at 80% 70%,${col[1]},transparent 55%)`;
-    box.innerHTML = `<button class="hero-cover" data-open="${c.id}" aria-label="Buka ${esc(c.title)}">${coverHtml(c, false)}</button>
-      <div class="hero-info"><span class="lbl">${c.opened ? 'SEDANG DIBACA' : 'BELUM DIBUKA'} · ${FMT[c.type] || ''}</span><b class="hero-title">${esc(c.title)}</b><small>${esc(c.posLabel || 'Belum dibuka')} · ${bookPct(c)}%</small>
-      <div class="hero-btns"><button class="btn-mint" data-open="${c.id}"><svg viewBox="0 0 24 24"><path d="M7 5l12 7-12 7z"/></svg>Lanjut</button><button class="gbtn wide" data-listen="${c.id}"><svg viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z"/><path d="M16 9a4 4 0 0 1 0 6"/></svg>Audio</button></div></div>`;
+    box.innerHTML = `<article class="continue-card">
+      <button class="cc-cover" data-open="${c.id}" aria-label="Buka ${esc(c.title)}">${coverHtml(c, false)}</button>
+      <div class="cc-body">
+        <span class="cc-kicker">SEDANG DIBACA</span>
+        <h2 class="cc-title">${esc(c.title)}</h2>
+        <p class="cc-meta">${esc(c.posLabel || 'Belum dibuka')} · ${bookPct(c)}%</p>
+        <div class="cc-prog" role="presentation"><i style="width:${bookPct(c)}%"></i></div>
+      </div>
+      <div class="cc-acts">
+        <button class="btn primary" data-open="${c.id}">${SVG.play}Lanjut baca</button>
+        <button class="btn ghost" data-listen="${c.id}">${SVG.speak}Bacakan</button>
+      </div>
+    </article>`;
   } else {
-    bg.style.cssText = '';
-    box.innerHTML = `<div class="hero-empty"><b class="hero-title">Selamat datang 👋</b><small>Tambahkan PDF, EPUB, MOBI, AZW3, FB2, komik CBZ, DOCX atau TXT dari HP-mu.</small><div class="hero-btns"><button class="btn-mint" id="heroAdd"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Tambah buku</button></div></div>`;
+    box.innerHTML = `<div class="home-empty">
+      <h1>Baca apa hari ini?</h1>
+      <p>Tambahkan buku dari HP-mu, atau buka situs berbahasa Inggris lewat kolom di bawah.</p>
+      <button class="btn primary" id="heroAdd"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>Tambah buku</button>
+    </div>`;
   }
   const tile = b => `<button class="book" data-open="${b.id}">${coverHtml(b)}<span class="t">${esc(b.title)}</span></button>`;
-  const add = `<button class="book" id="addTile" aria-label="Tambah buku"><span class="add-tile">+</span><span class="t" style="color:var(--muted)">Tambah</span></button>`;
+  const add = `<button class="book add-book" id="addTile" aria-label="Tambah buku"><span class="add-tile">+</span><span class="t">Tambah</span></button>`;
   const rest = recent.filter(b => b !== c);
-  $('#shelfMini').innerHTML = rest.slice(0, 12).map(tile).join('') + add;
-  const fresh = [...books].sort((a, b) => (b.added || 0) - (a.added || 0)).slice(0, 12);
-  $('#shelfNew').innerHTML = fresh.map(tile).join('');
-  $('#rowNew').hidden = books.length < 2;
-  $('#rowShelf').hidden = !books.length;
-  fitHome(); requestAnimationFrame(fitHome); setTimeout(fitHome, 400);
+  const shelf = $('#homeShelf'); if (shelf) shelf.hidden = !books.length;
+  $('#shelfMini').innerHTML = books.length ? rest.slice(0, 12).map(tile).join('') + add : '';
 }
 onShow.home = () => { renderHome(); };
 $('#s-home').addEventListener('click', e => {
@@ -213,13 +212,10 @@ $('#s-home').addEventListener('click', e => {
   if (e.target.closest('#addTile, #heroAdd')) openImport();
 });
 $('#btnOpenFile').onclick = () => openImport();
-$('#btnOpenWeb').onclick = () => { stack = ['home', 'browser']; render('home'); setTimeout(() => { const f = $('#webStartUrl'); if (!web.cur && f) f.focus(); }, 250); };
 $('#btnShelfAll').onclick = () => show('shelf');
-$('#btnShelfAll2').onclick = () => show('shelf');
 $('#homeUrlForm').onsubmit = e => { e.preventDefault(); const v = $('#homeUrl').value.trim(); if (!v) return; $('#homeUrl').value = ''; $('#homeUrl').blur(); stack = ['home', 'browser']; render('home'); webLoad(v); };
 $('#btnThemeTop').onclick = () => show('themes');
-$('#statCard').onclick = () => { stack = ['home', 'vocab']; render('home'); };
-let rT = null; addEventListener('resize', () => { clearTimeout(rT); rT = setTimeout(() => { if (cur() === 'home') renderHome(); if (cur() === 'reader' && rv) { applyReaderLayout(); } }, 200); });
+let rT = null; addEventListener('resize', () => { clearTimeout(rT); rT = setTimeout(() => { if (cur() === 'reader' && rv) applyReaderLayout(); }, 200); });
 
 /* ===================== rak ===================== */
 let shelfFolder = '';
@@ -438,7 +434,6 @@ async function autoScan(manual = false) {
   } catch (e) {}
 }
 setTimeout(autoScan, 1500);
-if (!Settings.get('uiB')) { Settings.set('uiB', 1); Settings.set('theme', 'galeri'); try { Themes.apply('galeri', { force: true }); } catch (e) {} }
 try { if (window.JBNative && JBNative.adblock) Settings.set('adblock', !!JBNative.adblock()); } catch (e) {}
 document.addEventListener('visibilitychange', () => { if (!document.hidden) autoScan(); });
 async function rescanFolder(name) {
@@ -546,7 +541,7 @@ function ensureRv() {
     getMarks: async sec => new Map(bookMarks.filter(m => m.sec === sec).map(m => [m.i, m])),
     onMarkTap: markTap,
     onSectionDone: sec => { if (book && sec >= (book.maxSec || 0)) { book.maxSec = sec + 1; addPoints(1); } },
-    onEnd: () => { Themes.confetti(); Themes.tone('win'); toast('Selamat! Kamu sudah sampai di akhir buku.'); addPoints(3); },
+    onEnd: () => { toast('Selamat! Kamu sudah sampai di akhir buku.'); addPoints(3); },
     onLink: u => { stack = ['home', 'browser']; render('reader'); webLoad(u); },
     onMiddleTap: () => rdBars(!!$('#s-reader').classList.contains('bars-off')),
     barsHidden: () => $('#s-reader').classList.contains('bars-off'),
@@ -714,7 +709,6 @@ async function markTap(sec, i, blk, tr) {
   if (ex) { editMark(ex); return; }
   const m = { id, bookId: book.id, title: book.title, sec, i, x: blk.x, tr: tr || '', note: '', added: Date.now() };
   await DB.put('hl', m); bookMarks.push(m); refreshMarks();
-  Themes.tone('tap');
   toast('Paragraf ditandai', 'Tambah catatan', () => editMark(m));
 }
 function refreshMarks() { rv.setMarks(new Map(bookMarks.filter(m => m.sec === rv.sec).map(m => [m.i, m]))); }
@@ -769,8 +763,7 @@ async function openDict(info) {
     sh.querySelector('#dSave').onclick = async (e) => {
       const btn = e.currentTarget;
       const w = { w: key, word: en, tr: res.main, ph: res.ph || '', pos: res.pos.slice(0, 2).map(p => `${POS_ID[p.pos] || p.pos}: ${p.terms.slice(0, 4).join(', ')}`).join(' · '), ex: s ? s.trim() : '', src: cur() === 'browser' ? (web.cur && web.cur.title) || 'Situs web' : (book && book.title) || '', bookId: cur() === 'browser' ? null : book && book.id, added: Date.now(), box: 0, due: Date.now() + 864e5 };
-      await DB.put('words', w); addPoints(2); Themes.tone('tap');
-      const r = btn.getBoundingClientRect(); Themes.sparkle(r.left + r.width / 2, r.top);
+      await DB.put('words', w); addPoints(2);
       btn.disabled = true; btn.textContent = '✓ Tersimpan';
       if (cur() === 'reader') renderSide();
     };
@@ -1151,7 +1144,7 @@ $('#webSave').onclick = async () => {
   if (lang() === 'id') { try { title = (await Tr.one(p.title)) || p.title; } catch (e) {} }
   await DB.put('files', { blocks: p.blocks }, id);
   await DB.put('books', { id, title, type: 'web', url: p.url, folder: 'Situs web', added: Date.now(), opened: 0, sec: 0, blk: 0, pct: 0, posLabel: host(p.url) });
-  await loadBooks(); Themes.tone('tap');
+  await loadBooks();
   toast('Disimpan ke rak', 'Buka', () => openBook(id));
 };
 $('#webHist').onclick = () => {
@@ -1250,7 +1243,6 @@ function renderCard() {
     $('#cardCount').textContent = 'Selesai';
     body.innerHTML = `<div class="fcard"><span class="fw">Hebat!</span><span class="fm">${st.ok} dari ${st.q.length} kata kamu ingat</span><span class="fp">+${st.ok} ${esc(Themes.current().pt)}. Kata yang belum hafal akan muncul lagi nanti.</span></div><button class="btn primary block" id="cardsDone">Selesai</button>`;
     $('#cardsDone').onclick = () => popScreen();
-    Themes.confetti(); Themes.tone('win');
     return;
   }
   const w = st.q[st.i];
@@ -1266,7 +1258,7 @@ function renderCard() {
   let lockT = 0;
   $('#cardLock').onclick = async () => {
     if (st.choice == null || Date.now() - lockT < 400) return; lockT = Date.now();
-    if (st.choice === 1) { w.box = Math.min(5, (w.box || 0) + 1); w.due = Date.now() + BOX_DAYS[w.box] * 864e5; st.ok++; addPoints(1); Themes.tone('tap'); }
+    if (st.choice === 1) { w.box = Math.min(5, (w.box || 0) + 1); w.due = Date.now() + BOX_DAYS[w.box] * 864e5; st.ok++; addPoints(1); }
     else { w.box = 0; w.due = Date.now() + 10 * 60e3; }
     await DB.put('words', w);
     st.i++; st.revealed = false; st.choice = null; renderCard();
@@ -1275,28 +1267,263 @@ function renderCard() {
 onHide.cards = () => { cardsState = null; };
 
 /* ===================== pengaturan ===================== */
+/* Mesin terjemahan: Google (bawaan) atau model AI dengan kunci sendiri. */
+const TR_MODEL_LIMIT = 100;
+const trModels = { status: 'idle', items: [], error: '', query: '' };
+const trTest = { busy: false, sig: null };
+let trModelSeq = 0, trModelTimer = null;
+
+function trCanLoad(c) { return !!c.baseUrl && /^https?:\/\//i.test(c.baseUrl) && (!!c.apiKey || c.keyRequired === false); }
+function trNeedHint(c) {
+  if (!c.baseUrl) return 'Isi URL dasar untuk memuat daftar model otomatis.';
+  if (!/^https?:\/\//i.test(c.baseUrl)) return 'URL dasar harus diawali http:// atau https://.';
+  return 'Isi API key untuk memuat daftar model otomatis.';
+}
+function trPanelAlive() { const p = $('#trModelPanel'); return !!(p && p.isConnected && sheetOpen() && Tr.config().engine === 'ai'); }
+function trModelPanelHtml(c) {
+  const st = trModels.status;
+  if (st === 'loading') return `<div class="tr-mload" role="status" aria-live="polite"><span class="tr-dot"></span>Memuat daftar model…</div>`;
+  if (st === 'error') return `<div class="tr-merr" role="alert"><p>${esc(trModels.error)}</p><button type="button" class="btn tr-retry" id="trModelRetry">Coba lagi</button></div>`;
+  if (st === 'ok') return `<div class="tr-msrc">Daftar dari penyedia · ${trModels.items.length} model</div>
+    <label class="sr" for="trModelSearch">Cari model</label>
+    <input class="input tr-input tr-msearch" id="trModelSearch" type="search" placeholder="Cari model…" autocomplete="off" autocorrect="off" spellcheck="false" value="${esc(trModels.query)}">
+    <div class="tr-mlist" id="trMList" role="listbox" aria-label="Daftar model"></div>
+    <div class="tr-mcount" id="trMCount" aria-live="polite"></div>`;
+  return trCanLoad(c) ? `<div class="tr-mload" role="status" aria-live="polite"><span class="tr-dot"></span>Memuat daftar model…</div>` : `<p class="tr-mhint">${esc(trNeedHint(c))}</p>`;
+}
+function trFilteredModels() {
+  const q = trModels.query.trim().toLowerCase();
+  return q ? trModels.items.filter(m => m.toLowerCase().includes(q)) : trModels.items;
+}
+function renderTrModelList() {
+  const box = $('#trMList'), cnt = $('#trMCount'); if (!box) return;
+  const all = trFilteredModels(), shown = all.slice(0, TR_MODEL_LIMIT), model = Tr.config().model;
+  box.innerHTML = shown.length
+    ? shown.map(m => `<button type="button" class="tr-mitem${m === model ? ' on' : ''}" role="option" aria-selected="${m === model}" data-model="${esc(m)}">${esc(m)}</button>`).join('')
+    : `<div class="tr-mempty">Tidak ada model yang cocok.</div>`;
+  if (cnt) cnt.textContent = all.length > shown.length ? `Menampilkan ${shown.length} dari ${all.length} model · ketik untuk mempersempit` : `${all.length} model`;
+}
+function trUpdatePanel() {
+  const p = $('#trModelPanel'); if (!p) return;
+  p.innerHTML = trModelPanelHtml(Tr.config());
+  if (trModels.status === 'ok') renderTrModelList();
+}
+async function trLoadModels({ force = false } = {}) {
+  if (!sheetOpen() || Tr.config().engine !== 'ai') return;
+  const c = Tr.config();
+  if (!trCanLoad(c)) { trModelSeq++; trModels.status = 'idle'; trModels.items = []; trModels.error = ''; trModels.query = ''; trUpdatePanel(); return; }
+  const seq = ++trModelSeq;
+  trModels.status = 'loading'; trModels.error = '';
+  trUpdatePanel();
+  try {
+    const items = await Tr.listModels(force ? { force: true } : undefined);
+    if (seq !== trModelSeq || !trPanelAlive()) return;
+    trModels.status = 'ok'; trModels.items = items; trModels.query = '';
+    trUpdatePanel();
+  } catch (e) {
+    if (seq !== trModelSeq || !trPanelAlive()) return;
+    trModels.status = 'error'; trModels.error = String(e && e.message || e); trModels.items = []; trModels.query = '';
+    trUpdatePanel();
+  }
+}
+function trScheduleModels(ms = 850) {
+  trModelSeq++; // abaikan respons lama untuk URL/kunci sebelumnya
+  clearTimeout(trModelTimer);
+  trModelTimer = setTimeout(() => { trLoadModels(); }, ms);
+}
+function trResetModelState() {
+  trModelSeq++; clearTimeout(trModelTimer);
+  trModels.status = 'idle'; trModels.items = []; trModels.error = ''; trModels.query = '';
+}
+function trSyncModelPick() {
+  const sh = $('#sheet'); if (!sh) return;
+  const m = Tr.config().model;
+  sh.querySelectorAll('[data-pick]').forEach(b => b.classList.toggle('on', b.dataset.pick === m));
+  sh.querySelectorAll('[data-model]').forEach(b => { const on = b.dataset.model === m; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+}
+function trPickModel(m) {
+  Tr.setModel(m);
+  const sh = $('#sheet'); if (!sh) return;
+  const inp = sh.querySelector('#trModel'); if (inp) inp.value = m;
+  trSyncModelPick(); trMarkStale();
+}
+function trSig() { const c = Tr.config(); return [c.engine, c.provider, c.baseUrl, c.model, c.apiKey, c.fallback ? 1 : 0].join('|'); }
+function trMarkStale() {
+  const box = $('#trTestBox'); if (!box || box.hidden) return;
+  if (trTest.sig === trSig()) return;
+  box.classList.add('stale');
+  if (!box.querySelector('.tr-stale')) { const p = document.createElement('p'); p.className = 'tr-stale'; p.textContent = 'Pengaturan berubah · uji lagi untuk memastikan'; box.appendChild(p); }
+}
+function trGoogleHtml() {
+  return `<div class="tr-note"><b>Gratis, tanpa kunci</b><span>Google Terjemahan langsung aktif di semua perangkat. Cocok kalau kamu ingin cepat dan sederhana.</span></div>
+    <button type="button" class="tr-link" data-eng="ai">Coba model AI…</button>
+    <p class="tr-foot">Kamus dan deteksi bahasa tetap memakai Google.</p>`;
+}
+function trAiHtml(c, p, oldApk) {
+  const custom = c.provider === 'custom', index = c.provider === 'index';
+  const chips = (p.models || []).slice(0, 8);
+  return `<div class="tr-field">
+      <label class="tr-lbl" for="trProvider">Penyedia</label>
+      <div class="tr-select-wrap">
+        <select class="input tr-input tr-select" id="trProvider">${Tr.order.map(id => `<option value="${id}"${id === c.provider ? ' selected' : ''}>${esc(Tr.presets[id].name)}</option>`).join('')}</select>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+      </div>
+      <p class="tr-desc">${c.badge ? `<span class="tr-badge">${esc(c.badge)}</span>` : ''}<span>${esc(c.desc || '')}</span></p>
+    </div>
+    ${index ? `<div class="tr-field"><span class="tr-lbl">API key</span><p class="tr-noKey"><b>Tanpa API key</b> · Index-Translate bisa dipakai langsung.</p></div>` : `<div class="tr-field">
+      <label class="tr-lbl" for="trKey">${custom ? 'API key (opsional)' : 'API key'}</label>
+      <div class="tr-key">
+        <input class="input tr-input" id="trKey" type="password" value="${esc(c.apiKey)}" placeholder="${custom ? 'Kosongkan bila server lokal' : 'Tempel API key di sini'}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+        <button type="button" class="tr-eye" id="trEye" aria-label="Tampilkan kunci" aria-pressed="false">${SVG.eye}</button>
+      </div>
+      <div class="tr-keyacts">
+        ${p.keyUrl ? `<a class="tr-link" href="${esc(p.keyUrl)}" target="_blank" rel="noopener">Dapatkan API key ↗</a>` : ''}
+        <button type="button" class="tr-clear" id="trClearKey"${c.apiKey ? '' : ' hidden'}>Hapus kunci</button>
+      </div>
+      <p class="tr-sec">Kunci tersimpan hanya di perangkat ini dan bisa dibaca oleh siapa pun yang memakai perangkat atau skrip di halaman ini.</p>
+    </div>`}
+    <div class="tr-field">
+      <label class="tr-lbl" for="trUrl">URL dasar <small>Biasanya diakhiri /v1</small></label>
+      <input class="input tr-input" id="trUrl" type="url" value="${esc(c.baseUrl)}" placeholder="${esc(c.defaultBaseUrl || 'https://contoh.com/v1')}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+      ${!custom && c.defaultBaseUrl ? `<button type="button" class="tr-reset" id="trResetUrl"${c.baseUrl === c.defaultBaseUrl ? ' hidden' : ''}>Pakai URL bawaan</button>` : ''}
+    </div>
+    <div class="tr-field">
+      <label class="tr-lbl" for="trModel">Model <small>Nama persis seperti di penyedia</small></label>
+      <div class="tr-modelrow">
+        <input class="input tr-input" id="trModel" type="text" value="${esc(c.model)}" placeholder="nama-model" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
+        <button type="button" class="icon-btn tr-reload" id="trReloadModels" aria-label="Muat ulang daftar model" title="Muat ulang daftar model">${SVG.refresh}</button>
+      </div>
+      ${chips.length ? `<div class="tr-chips" aria-label="Saran model">${chips.map(m => `<button type="button" data-pick="${esc(m)}"${m === c.model ? ' class="on"' : ''}>${esc(m)}</button>`).join('')}</div>` : ''}
+      <div class="tr-models" id="trModelPanel">${trModelPanelHtml(c)}</div>
+    </div>
+    <div class="tr-toggle">
+      <span class="lbl" id="trFbLbl">Pakai Google jika AI gagal<small>Cadangan otomatis saat model error, lambat, atau kunci ditolak.</small></span>
+      <button type="button" class="switch" role="switch" id="trFb" aria-checked="${c.fallback}" aria-labelledby="trFbLbl"></button>
+    </div>
+    ${oldApk ? `<p class="tr-warn">Versi APK ini belum bisa memakai model AI untuk Mode Asli dan terjemahan gambar. Perbarui APK untuk memakainya di sana.</p>` : ''}
+    <button type="button" class="btn block tr-testbtn" id="trTest">Uji terjemahan</button>
+    <div class="tr-test" id="trTestBox" hidden></div>
+    <p class="tr-foot">Kamus dan deteksi bahasa tetap memakai Google.</p>`;
+}
+function trSheetHtml() {
+  const c = Tr.config();
+  const ai = c.engine === 'ai';
+  const p = Tr.presets[c.provider] || {};
+  const oldApk = !!window.JBNative && typeof window.JBNative.setTranslatorConfig !== 'function';
+  return `<h3>Mesin terjemahan</h3>
+    <p class="tr-intro">Google gratis dan langsung jalan tanpa kunci. Model AI lebih paham konteks dan memakai kunci API kamu sendiri yang tersimpan di perangkat ini.</p>
+    <div class="tr-engines" role="group" aria-label="Pilih mesin">
+      <button type="button" class="tr-eng ${ai ? '' : 'on'}" data-eng="google" aria-pressed="${!ai}"><span class="tr-ico">${SVG.globe}</span><b>Google Terjemahan</b><small>Gratis · tanpa kunci</small></button>
+      <button type="button" class="tr-eng ${ai ? 'on' : ''}" data-eng="ai" aria-pressed="${ai}"><span class="tr-ico">${SVG.spark}</span><b>Model AI</b><small>Lebih peka konteks</small></button>
+    </div>
+    ${ai ? trAiHtml(c, p, oldApk) : trGoogleHtml()}
+    <button type="button" class="btn primary block tr-done" id="trDone">Selesai</button>`;
+}
+function trAfterDraw() {
+  const c = Tr.config(); if (c.engine !== 'ai') return;
+  if (trCanLoad(c)) trLoadModels(); else { trModels.status = 'idle'; trUpdatePanel(); }
+}
+function drawTrSheet(sh) {
+  const top = sh.scrollTop; // ganti mesin/penyedia tanpa melompat ke atas
+  sh.innerHTML = '<div class="grab"></div>' + trSheetHtml();
+  sh.scrollTop = top;
+  if (trModels.status === 'ok') renderTrModelList();
+  sh.onclick = async e => {
+    const eng = e.target.closest('[data-eng]');
+    if (eng) {
+      const want = eng.dataset.eng === 'ai' ? 'ai' : 'google';
+      if (Tr.config().engine !== want) { Tr.setEngine(want); trResetModelState(); trTest.sig = null; drawTrSheet(sh); trAfterDraw(); }
+      return;
+    }
+    const eye = e.target.closest('#trEye');
+    if (eye) {
+      const inp = sh.querySelector('#trKey'); if (!inp) return;
+      const show = inp.type === 'password';
+      inp.type = show ? 'text' : 'password';
+      eye.setAttribute('aria-pressed', String(show)); eye.setAttribute('aria-label', show ? 'Sembunyikan kunci' : 'Tampilkan kunci');
+      eye.innerHTML = show ? SVG.eyeOff : SVG.eye;
+      return;
+    }
+    const clr = e.target.closest('#trClearKey');
+    if (clr) {
+      Tr.setKey('');
+      const inp = sh.querySelector('#trKey'); if (inp) { inp.value = ''; inp.focus(); }
+      clr.hidden = true; trMarkStale(); trScheduleModels(0);
+      return;
+    }
+    const rb = e.target.closest('#trResetUrl');
+    if (rb) {
+      Tr.setBaseUrl('');
+      const inp = sh.querySelector('#trUrl'); if (inp) inp.value = Tr.config().baseUrl;
+      rb.hidden = true; trMarkStale(); trScheduleModels(0);
+      return;
+    }
+    if (e.target.closest('#trReloadModels, #trModelRetry')) { trLoadModels({ force: true }); return; }
+    const item = e.target.closest('[data-model]'); if (item) { trPickModel(item.dataset.model); return; }
+    const pick = e.target.closest('[data-pick]'); if (pick) { trPickModel(pick.dataset.pick); return; }
+    const fb = e.target.closest('#trFb');
+    if (fb) { const on = !Tr.config().fallback; Tr.setFallback(on); fb.setAttribute('aria-checked', String(on)); trMarkStale(); return; }
+    if (e.target.closest('#trTest')) { await trRunTest(); return; }
+    if (e.target.closest('#trDone')) { closeSheet(); }
+  };
+}
+function openTranslateSheet() {
+  trResetModelState(); trTest.busy = false; trTest.sig = null;
+  const sh = openSheet('<h3>Mesin terjemahan</h3>', () => {
+    trModelSeq++; clearTimeout(trModelTimer); trTest.busy = false;
+    if (cur() === 'settings') renderSettings();
+  });
+  sh.classList.add('tr-sheet');
+  drawTrSheet(sh);
+  trAfterDraw();
+}
+async function trRunTest() {
+  const btn = $('#trTest'), box = $('#trTestBox');
+  if (!btn || !box || trTest.busy) return;
+  trTest.busy = true;
+  btn.disabled = true; btn.textContent = 'Menguji…';
+  box.hidden = true; box.innerHTML = ''; box.className = 'tr-test';
+  const sig = trSig();
+  let r;
+  try { r = await Tr.test(); } catch (e) { r = { ok: false, ms: 0, error: String(e && e.message || e) }; }
+  trTest.busy = false;
+  if (!btn.isConnected || !box.isConnected) return;
+  btn.disabled = false; btn.textContent = 'Uji terjemahan';
+  if (r.ok) {
+    box.className = 'tr-test ok';
+    box.innerHTML = `<b>Berhasil · ${r.ms} ms</b><p class="tr-res">${esc(r.result)}</p><small class="tr-src">${esc(r.sample || '')}</small>`;
+  } else {
+    box.className = 'tr-test bad';
+    box.innerHTML = `<b>Gagal</b><p class="tr-err">${esc(r.error || 'Tidak diketahui')}</p>`;
+  }
+  box.hidden = false; trTest.sig = sig;
+  if (trSig() !== sig) trMarkStale();
+}
 function renderSettings() {
   const s = Settings.all(); const t = Themes.current();
+  const sum = Tr.summary();
   const o = (k, v, l) => `<button data-k="${k}" data-v="${v}" class="${String(s[k]) === String(v) ? 'on' : ''}">${l}</button>`;
   const sw = (k) => `<button class="switch" role="switch" data-sw="${k}" aria-checked="${!!s[k]}" aria-label="${k}"></button>`;
   $('#settingsBody').innerHTML = `
     <div class="set-h">Tampilan</div><div class="set-group">
-      <button class="theme-row" id="goThemes"><span class="theme-sw"></span><span class="lbl"><b>Tema: ${esc(t.name)}</b><small>${Themes.list.length} tema · ketuk untuk ganti</small></span><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
-      <div class="set-row"><span class="lbl">Mode warna</span><div class="opts">${o('mode', 'auto', 'Otomatis')}${o('mode', 'light', 'Terang')}${o('mode', 'dark', 'Gelap')}</div></div>
-      <div class="set-row"><span class="lbl">Kurangi gerakan<small>Matikan animasi latar dan efek</small></span>${sw('calm')}</div>
+      <button class="theme-row" id="goThemes"><span class="theme-sw" aria-hidden="true">Aa</span><span class="lbl"><b>Tema: ${esc(t.name)}</b><small>4 tema · Terang, Gelap, Sepia, Kontras</small></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg></button>
     </div>
     <div class="set-h">Membaca</div><div class="set-group">
-      <div class="set-row"><span class="lbl">Bahasa tujuan<small>Teks & gambar ditampilkan dalam bahasa ini</small></span><div class="opts">${o('lang', 'id', 'Indonesia')}${o('lang', 'en', 'Inggris')}</div></div>
+      <div class="set-row"><span class="lbl">Bahasa tujuan<small>Teks &amp; gambar ditampilkan dalam bahasa ini</small></span><div class="opts">${o('lang', 'id', 'Indonesia')}${o('lang', 'en', 'Inggris')}</div></div>
       <div class="set-row"><span class="lbl">Ukuran huruf <small id="sSz">${s.rsize}px</small></span><input type="range" min="10" max="28" value="${s.rsize}" id="sRange" style="max-width:170px" aria-label="Ukuran huruf"></div>
       <div class="set-row"><span class="lbl">Jenis huruf bacaan</span></div>${fontPicker()}
       <div class="set-row"><span class="lbl">Rata teks<small>Kiri, tengah, atau rata kiri-kanan seperti buku</small></span></div>${alignPicker()}
       <div class="set-row"><span class="lbl">Tema baca<small>Warna halaman saat membaca, ala e-reader</small></span></div>${paperPicker()}
-      ${window.JBNative && JBNative.setAdblock ? `<div class="set-row"><span class="lbl">Blokir iklan di browser<small>Cegah pengalihan ke toko online, jendela iklan & banner</small></span>${sw('adblock')}</div>` : ''}
+      ${window.JBNative && JBNative.setAdblock ? `<div class="set-row"><span class="lbl">Blokir iklan di browser<small>Cegah pengalihan ke toko online, jendela iklan &amp; banner</small></span>${sw('adblock')}</div>` : ''}
       <div class="set-row"><span class="lbl">Mode e-reader<small>Tanpa animasi, balik per layar, bilah sembunyi otomatis</small></span>${sw('ereader')}</div>
       <div class="set-row"><span class="lbl">Kecepatan baca keras <small id="sRate">${s.rate}×</small></span><input type="range" min="0.6" max="1.6" step="0.1" value="${s.rate}" id="rRange" style="max-width:170px" aria-label="Kecepatan baca keras"></div>
     </div>
-    <div class="set-h">Suara</div><div class="set-group">
-      <div class="set-row"><span class="lbl">Efek suara tema<small>Bunyi kecil saat mengetuk & menyimpan</small></span>${sw('sound')}</div>
+    <div class="set-h">Terjemahan</div><div class="set-group">
+      <button class="tr-open" id="goTranslate">
+        <span class="tr-ico ${sum.engine === 'ai' ? 'ai' : ''}">${sum.engine === 'ai' ? SVG.spark : SVG.globe}</span>
+        <span class="lbl"><b>${esc(sum.title)}</b><small>${esc(sum.sub)}</small></span>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
+      </button>
     </div>
     <div class="set-h">Data</div><div class="set-group">
       <div class="set-row"><span class="lbl">Ekspor kosakata<small>Unduh sebagai file CSV (bisa dibuka di Excel)</small></span><button class="btn" id="sExport">Ekspor</button></div>
@@ -1309,14 +1536,14 @@ $('#settingsBody').addEventListener('click', async e => {
   const k = e.target.closest('[data-k]');
   if (k) {
     const v = k.dataset.v; Settings.set(k.dataset.k, isNaN(+v) ? v : +v);
-    if (k.dataset.k === 'mode') Themes.apply(Settings.get('theme'), { force: true });
     if (['rfont', 'paper', 'ralign'].includes(k.dataset.k)) applyReaderVars();
     if (k.dataset.k === 'lang') setLangButtons();
     renderSettings(); return;
   }
   const s = e.target.closest('[data-sw]');
-  if (s) { const key = s.dataset.sw; Settings.set(key, !Settings.get(key)); if (key === 'calm') Themes.apply(Settings.get('theme'), { force: true }); if (key === 'ereader') applyReaderVars(); if (key === 'adblock' && window.JBNative && JBNative.setAdblock) JBNative.setAdblock(!!Settings.get('adblock')); renderSettings(); return; }
+  if (s) { const key = s.dataset.sw; Settings.set(key, !Settings.get(key)); if (key === 'ereader') applyReaderVars(); if (key === 'adblock' && window.JBNative && JBNative.setAdblock) JBNative.setAdblock(!!Settings.get('adblock')); renderSettings(); return; }
   if (e.target.closest('#goThemes')) { show('themes'); return; }
+  if (e.target.closest('#goTranslate')) { openTranslateSheet(); return; }
   if (e.target.closest('#sExport')) { $('#vocabExport').click(); return; }
   if (e.target.closest('#sClear')) {
     const ok = await confirmDlg({ title: 'Hapus cache terjemahan?', text: 'Buku tetap ada. Terjemahan akan diambil ulang dari internet saat halaman dibuka lagi.', ok: 'Hapus', danger: true });
@@ -1326,65 +1553,56 @@ $('#settingsBody').addEventListener('click', async e => {
 $('#settingsBody').addEventListener('input', e => {
   if (e.target.id === 'sRange') { Settings.set('rsize', +e.target.value); $('#sSz').textContent = e.target.value + 'px'; applyReaderVars(); }
   if (e.target.id === 'rRange') { Settings.set('rate', +e.target.value); $('#sRate').textContent = e.target.value + '×'; }
-  if (e.target.id === 'nameIn') Settings.set('name', e.target.value.trim());
 });
-matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (Settings.get('mode') === 'auto') Themes.apply(Settings.get('theme'), { force: true }); });
-matchMedia('(prefers-reduced-motion: reduce)').addEventListener('change', () => Themes.apply(Settings.get('theme'), { force: true }));
+// isian lembar mesin terjemahan: simpan langsung tanpa gambar ulang supaya fokus tidak hilang
+$('#sheet').addEventListener('input', e => {
+  const id = e.target.id, sh = $('#sheet');
+  if (id === 'trModel') { Tr.setModel(e.target.value); trSyncModelPick(); trMarkStale(); }
+  else if (id === 'trModelSearch') { trModels.query = e.target.value; renderTrModelList(); }
+  else if (id === 'trKey') {
+    Tr.setKey(e.target.value); trMarkStale();
+    const clr = sh.querySelector('#trClearKey'); if (clr) clr.hidden = !e.target.value.trim();
+    trScheduleModels();
+  } else if (id === 'trUrl') {
+    Tr.setBaseUrl(e.target.value); trMarkStale();
+    const c = Tr.config(), rb = sh.querySelector('#trResetUrl');
+    if (rb) rb.hidden = !c.defaultBaseUrl || c.baseUrl === c.defaultBaseUrl;
+    trScheduleModels();
+  }
+});
+$('#sheet').addEventListener('change', e => {
+  if (e.target.id !== 'trProvider') return;
+  const id = e.target.value; if (!Tr.presets[id] || Tr.config().provider === id) return;
+  Tr.setProvider(id); trResetModelState(); trTest.sig = null; drawTrSheet($('#sheet')); trAfterDraw();
+});
+// AI gagal lalu jatuh ke Google: beri tahu sekali, jangan sampai toast beruntun
+let trFbToastT = 0;
+window.addEventListener('jb-tr-fallback', e => {
+  const now = Date.now();
+  if (now - trFbToastT < 6000) return; trFbToastT = now;
+  const msg = String(e && e.detail && e.detail.message || '').replace(/[·\s]+/g, ' ').trim().slice(0, 38);
+  toast('Model AI gagal, sementara pakai Google' + (msg ? ' · ' + msg : ''), null, null, 5000);
+});
 
 /* ===================== pemilih tema ===================== */
-let previewTheme = null;
-const CARD_NAME = { glass: 'kaca bening', neon: 'neon menyala', wood: 'papan kayu (efek ditekan)', pastel: 'lembut & sangat bulat', ice: 'es bening', pixel: 'kotak piksel berbayang', chalk: 'garis kapur', paper: 'gaya koran', flat: 'polos & tegas' };
-const SND_NAME = { bell: 'denting lonceng', chime: 'gemerincing', wood: 'ketukan kayu', chip: 'chiptune', water: 'tetes air', soft: 'nada lembut' };
-const CONF_NAME = { star: 'bintang', petal: 'kelopak', leaf: 'daun', flake: 'kepingan salju', bubble: 'gelembung', pixel: 'piksel', circle: 'bulatan warna' };
 function renderThemes() {
-  const pts = Settings.get('points') || 0; const curT = Settings.get('theme');
-  const t0 = Themes.current();
-  $('#pointPill').hidden = true;
-  $('#themeHint').innerHTML = `Semua ${Themes.list.length} tema terbuka. Ketuk tema untuk mencoba dulu, lalu tekan <b>Pakai tema</b>.`;
+  const curId = Themes.current().id;
+  $('#themeHint').textContent = 'Pilih satu tema. Perubahan langsung tersimpan.';
   const g = $('#themeGrid'); g.innerHTML = '';
   Themes.list.forEach(t => {
-    const locked = false; // semua tema terbuka
-    const b = document.createElement('button'); b.className = 'tcard' + (t.id === curT ? ' cur' : ''); b.dataset.t = t.id;
-    b.innerHTML = `<div class="tp"></div><b>${esc(t.name)}</b><small>${esc(t.trait)}</small>${t.id === curT ? '<span class="now">DIPAKAI</span>' : ''}${locked ? `<div class="lock">${SVG.lock}Terbuka di ${t.unlock} poin</div>` : ''}`;
-    g.appendChild(b); Themes.miniPreview(b, t);
+    const b = document.createElement('button'); b.type = 'button';
+    b.className = 'tcard' + (t.id === curId ? ' cur' : ''); b.dataset.t = t.id;
+    b.setAttribute('aria-pressed', String(t.id === curId));
+    b.innerHTML = `<span class="tp" aria-hidden="true"><span class="tp-card"><i></i><i></i><i></i></span></span><span class="tinfo"><b>${esc(t.name)}</b><small>${esc(t.desc)}</small></span>${t.id === curId ? '<span class="now">Dipakai</span>' : ''}`;
+    Themes.miniPreview(b, t);
+    g.appendChild(b);
   });
 }
 onShow.themes = renderThemes;
 $('#themeGrid').addEventListener('click', e => {
   const b = e.target.closest('[data-t]'); if (!b) return;
-  const t = Themes.byId[b.dataset.t];
-  const r = b.getBoundingClientRect();
-  startPreview(t, r.left + r.width / 2, r.top + r.height / 2);
-});
-function startPreview(t, x, y) {
-  const old = $('.preview-bar'); if (old) old.remove();
-  previewTheme = { id: t.id, prev: previewTheme ? previewTheme.prev : Settings.get('theme') };
-  Themes.wipeTo(t.id, x, y);
-  const bar = document.createElement('div'); bar.className = 'preview-bar'; bar.setAttribute('role', 'dialog');
-  bar.innerHTML = `<h3>${esc(t.name)}</h3><ul><li>Latar: ${esc(t.trait.toLowerCase())}</li><li>Gaya kartu: ${CARD_NAME[t.card]}</li><li>Huruf judul: ${esc(t.font)}</li><li>Suara: ${SND_NAME[t.snd]} · perayaan: ${CONF_NAME[t.conf]}</li></ul>
-    <div class="acts"><button class="btn" id="pvCancel">Batal</button><button class="btn primary" id="pvUse">Pakai tema</button></div>`;
-  document.body.appendChild(bar);
-  $('#pvCancel').onclick = cancelPreview;
-  $('#pvUse').onclick = () => {
-    Settings.set('theme', t.id); previewTheme = null; bar.remove(); Themes.tone('win'); Themes.confetti(); renderThemes();
-  };
-  Themes.tone('tap');
-}
-function cancelPreview() {
-  if (!previewTheme) return;
-  const p = previewTheme.prev; previewTheme = null;
-  const bar = $('.preview-bar'); if (bar) bar.remove();
-  Themes.apply(p); renderThemes();
-}
-onHide.themes = () => { if (previewTheme) cancelPreview(); };
-
-/* ===================== efek ketuk ===================== */
-document.addEventListener('pointerdown', e => {
-  if (e.target.closest('button,a,input,select,textarea,label,.reader-area,.sheet,.dlg,.preview-bar,.tcard,.tabbar,.bar,.reader-foot,.web-foot,summary')) return;
-  Themes.sparkle(e.clientX, e.clientY);
-}, { passive: true });
-document.addEventListener('click', e => {
-  if (e.target.closest('.big-btn,.btn.primary,.tool,.chip,.book')) Themes.tone('tap');
+  const t = Themes.byId[b.dataset.t]; if (!t) return;
+  Settings.set('theme', t.id); Themes.apply(t.id, { force: true }); renderThemes();
 });
 
 /* ===================== PWA ===================== */
@@ -1479,8 +1697,8 @@ $('#rdArea').addEventListener('scroll', ocrPageChanged, { passive: true });
 
 /* ===================== mulai ===================== */
 (async function init() {
-  if (Settings.get('name') === undefined) Settings.set('name', 'Idon');
-  Themes.apply(Settings.get('theme') || 'malam', { force: true });
+  if (!Themes.byId[Settings.get('theme')]) Settings.set('theme', 'terang');
+  Themes.apply(Settings.get('theme'), { force: true });
   applyReaderVars(); setLangButtons();
   await loadBooks();
   render(null, false);
