@@ -1,4 +1,4 @@
-package io.github.iiddon.jendelabaca
+package io.github.keinan21.jendelabaca
 
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -30,9 +30,9 @@ import java.util.concurrent.ConcurrentHashMap
 
 class MainActivity : Activity() {
     companion object {
-        const val HOST = "iiddon.github.io"
-        const val APP_URL = "https://iiddon.github.io/jendela-baca/?app=1"
-        const val VERSION_URL = "https://iiddon.github.io/jendela-baca/apk/version.json"
+        const val HOST = "keinan21.github.io"
+        const val APP_URL = "https://keinan21.github.io/jendela-baca/?app=1"
+        const val VERSION_URL = "https://keinan21.github.io/jendela-baca/apk/version.json"
         const val REQ_FILE = 11
         const val REQ_TREE = 12
         val SUPPORTED = Regex("\\.(pdf|epub|docx|txt|text|md|markdown|html?|xhtml|mobi|azw3?|kf8|prc|fb2|fbz|cbz)$|\\.fb2\\.zip$", RegexOption.IGNORE_CASE)
@@ -55,7 +55,7 @@ class MainActivity : Activity() {
         root.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         root.addView(overlay, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         setContentView(root)
-        web.setBackgroundColor(Color.parseColor("#141A33"))
+        web.setBackgroundColor(Color.parseColor("#F6F3EC"))
 
         speaker = Speaker(this) { id, ok -> js("window.__jbSpeakEnd && window.__jbSpeakEnd('$id', $ok)") }
         ocr = ScreenTranslator(this, overlay)
@@ -117,9 +117,9 @@ class MainActivity : Activity() {
     }
 
     private fun showOffline() {
-        val html = """<html><body style="margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:#141A33;color:#EEF0F7;font-family:sans-serif;text-align:center;padding:24px;box-sizing:border-box">
-            <h2 style="margin:0">Jendela Baca</h2><p style="color:#B7BDD6">Belum bisa terhubung ke internet. Untuk pertama kali, aplikasi perlu internet untuk dimuat.</p>
-            <a href="$APP_URL" style="background:#F2B544;color:#1A1530;padding:14px 22px;border-radius:14px;text-decoration:none;font-weight:bold">Coba lagi</a></body></html>"""
+        val html = """<html><body style="margin:0;height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;background:#F6F3EC;color:#1E1B16;font-family:sans-serif;text-align:center;padding:24px;box-sizing:border-box">
+            <h2 style="margin:0">Jendela Baca</h2><p style="color:#6F685C">Belum bisa terhubung ke internet. Untuk pertama kali, aplikasi perlu internet untuk dimuat.</p>
+            <a href="$APP_URL" style="background:#2F5D50;color:#FFFFFF;padding:14px 22px;border-radius:14px;text-decoration:none;font-weight:bold">Coba lagi</a></body></html>"""
         web.loadDataWithBaseURL("https://$HOST/jendela-baca/offline", html, "text/html", "utf-8", null)
     }
 
@@ -263,6 +263,40 @@ class MainActivity : Activity() {
                     toast("Tersimpan: ${f.absolutePath}")
                 }
             } catch (e: Exception) { toast("Gagal menyimpan file") }
+        }
+
+        private fun headerMap(json: String): Map<String, String> {
+            val out = LinkedHashMap<String, String>()
+            try {
+                val o = JSONObject(json)
+                for (k in o.keys()) if (!o.isNull(k)) out[k] = o.optString(k)
+            } catch (_: Exception) {}
+            return out
+        }
+
+        private fun aiReply(id: String, status: Int, body: String, err: String?) {
+            js("window.__jbAiDone&&window.__jbAiDone(" + JSONObject.quote(id) + "," + status + "," + JSONObject.quote(body) + "," + (if (err == null) "null" else JSONObject.quote(err)) + ")")
+        }
+
+        private fun aiCall(id: String, url: String, method: String, headers: String, payload: String?, readMs: Int) {
+            Translator.pool.execute {
+                try {
+                    val r = Translator.request(url, method, headerMap(headers), payload, readMs)
+                    aiReply(id, r.status, r.body, null)
+                } catch (e: Exception) {
+                    aiReply(id, 0, "", e.message ?: "jaringan")
+                }
+            }
+        }
+
+        @JavascriptInterface fun setTranslatorConfig(json: String) { Translator.setConfig(json) }
+
+        @JavascriptInterface fun aiRequest(id: String, url: String, headers: String, payload: String) {
+            aiCall(id, url, "POST", headers, payload, 65000)
+        }
+
+        @JavascriptInterface fun aiGet(id: String, url: String, headers: String) {
+            aiCall(id, url, "GET", headers, null, 15000)
         }
     }
 }

@@ -1,4 +1,4 @@
-package io.github.iiddon.jendelabaca
+package io.github.keinan21.jendelabaca
 
 import android.app.Activity
 import android.app.AlertDialog
@@ -95,7 +95,7 @@ class ScreenTranslator(private val act: Activity, private val overlay: FrameLayo
         val b = banner ?: TextView(act).also { t ->
             t.setTextColor(Color.WHITE); t.textSize = 14f
             val p = act.dp(12f).toInt(); t.setPadding(p * 2, p, p * 2, p)
-            t.background = GradientDrawable().apply { setColor(Color.argb(230, 20, 26, 51)); cornerRadius = act.dp(20f) }
+            t.background = GradientDrawable().apply { setColor(Color.argb(230, 30, 27, 22)); cornerRadius = act.dp(20f) }
             val lp = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL)
             lp.topMargin = act.dp(14f).toInt()
             overlay.addView(t, lp); banner = t
@@ -300,11 +300,11 @@ class ScreenTranslator(private val act: Activity, private val overlay: FrameLayo
                 if (quiet) { overlay.visibility = View.VISIBLE; return@post }
                 val close = TextView(act)
                 close.text = "Tutup terjemahan gambar"
-                close.setTextColor(Color.parseColor("#1A1530"))
+                close.setTextColor(Color.parseColor("#FFFFFF"))
                 close.textSize = 13f
                 val p = act.dp(10f).toInt()
                 close.setPadding(p * 2, p, p * 2, p)
-                close.background = GradientDrawable().apply { setColor(Color.parseColor("#F2B544")); cornerRadius = act.dp(22f) }
+                close.background = GradientDrawable().apply { setColor(Color.parseColor("#2F5D50")); cornerRadius = act.dp(22f) }
                 close.setOnClickListener { clear() }
                 val clp = FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
                 clp.bottomMargin = act.dp(16f).toInt()

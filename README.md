@@ -40,6 +40,10 @@ Penyedia yang tersedia:
 
 ## Aplikasi Android (APK)
 
-Kode Android ada di folder `android/` dan tetap proyek Kotlin yang sama (bukan Capacitor). Bagian web dimuat dari GitHub Pages. Versi APK di `apk/` masih versi upstream; dukungan native untuk mesin AI dan build APK lewat GitHub Actions belum disertakan di perubahan web ini.
+Kode Android ada di folder `android/` dan tetap proyek Kotlin yang sama (bukan Capacitor). Bagian web dimuat dari GitHub Pages fork ini (`https://keinan21.github.io/jendela-baca/`).
 
-- Kunci tanda tangan APK (`android/keystore/jendela-baca.jks`) tidak disimpan di repo. Kunci yang sama diperlukan agar update bisa dipasang di atas versi lama.
+- Unduh APK: https://github.com/keinan21/jendela-baca/releases/latest/download/jendela-baca.apk
+- Build otomatis lewat GitHub Actions (`.github/workflows/android-apk.yml`) saat file di `android/`, workflow, atau `apk/version.json` berubah di `main`. APK dirilis ke GitHub Releases dengan tag `apk-v<versi>`; `apk/version.json` dipakai aplikasi untuk memeriksa pembaruan.
+- Package APK fork adalah `io.github.keinan21.jendelabaca`, jadi bisa terpasang berdampingan dengan APK upstream dan tidak bisa memperbarui upstream langsung.
+- Di APK, mesin terjemahan yang dipilih di halaman web (Google atau model AI) juga dipakai untuk **Mode Asli**, **terjemahan gambar**, dan permintaan AI halaman baca lewat jembatan native (bebas CORS). Daftar model AI juga dimuat lewat jembatan native. Kamus dan deteksi bahasa tetap memakai Google; kunci API tetap tersimpan lokal di perangkat.
+- Build release ditandatangani dengan keystore fork yang disimpan sebagai GitHub Secret `KEYSTORE_BASE64` dan kata sandinya di `KEYSTORE_PASSWORD`. Tanpa kedua secret itu workflow membangun APK debug. Salinan lokal keystore ada di `android/keystore/` (tidak masuk repo); untuk build rilis lokal, isi environment `JB_STORE_PASSWORD` (dan opsional `JB_KEY_PASSWORD`, `JB_KEY_ALIAS`, `JB_KEYSTORE_PATH`).

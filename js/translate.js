@@ -224,6 +224,28 @@ const Tr = (() => {
     };
   }
   const hasNativeAI = () => typeof window !== 'undefined' && window.JBNative && typeof window.JBNative.aiRequest === 'function';
+  const hasNativeGet = () => typeof window !== 'undefined' && window.JBNative && typeof window.JBNative.aiGet === 'function';
+  function nativeRequest(kind, url, headers, payload, ms) {
+    return new Promise((resolve, reject) => {
+      const id = 'a' + (++aiSeq);
+      let done = false;
+      const timer = setTimeout(() => {
+        if (done) return; done = true; delete aiWaiters[id];
+        const e = new Error('Waktu habis menghubungi penyedia AI'); e.timeout = true; reject(e);
+      }, ms);
+      aiWaiters[id] = {
+        resolve: v => { if (done) return; done = true; clearTimeout(timer); resolve(v); },
+        reject: e => { if (done) return; done = true; clearTimeout(timer); reject(e); }
+      };
+      try {
+        if (kind === 'GET') window.JBNative.aiGet(id, url, JSON.stringify(headers));
+        else window.JBNative.aiRequest(id, url, JSON.stringify(headers), JSON.stringify(payload));
+      } catch (e) {
+        if (done) return; done = true; clearTimeout(timer); delete aiWaiters[id];
+        reject(new Error(e && e.message ? e.message : 'jembatan native'));
+      }
+    });
+  }
 
   function httpError(status, raw) {
     let msg = '';
@@ -246,16 +268,11 @@ const Tr = (() => {
     let res;
     if (hasNativeAI()) {
       // Di APK: permintaan lewat jembatan native supaya bebas CORS.
-      const id = 'a' + (++aiSeq);
-      res = await new Promise((resolve, reject) => {
-        const timer = setTimeout(() => { delete aiWaiters[id]; const e = new Error('Waktu habis menghubungi penyedia AI'); e.retry = true; reject(e); }, 65000);
-        aiWaiters[id] = {
-          resolve: v => { clearTimeout(timer); resolve(v); },
-          reject: e => { clearTimeout(timer); const x = new Error('Gagal menghubungi penyedia AI (' + (e.message || 'jaringan') + ')'); x.retry = true; reject(x); }
-        };
-        try { window.JBNative.aiRequest(id, url, JSON.stringify(headers), JSON.stringify(payload)); }
-        catch (e) { clearTimeout(timer); delete aiWaiters[id]; const x = new Error('Gagal menghubungi penyedia AI (' + (e.message || 'jembatan native') + ')'); x.retry = true; reject(x); }
-      });
+      try { res = await nativeRequest('POST', url, headers, payload, 65000); }
+      catch (e) {
+        const x = new Error(e && e.timeout ? 'Waktu habis menghubungi penyedia AI' : 'Gagal menghubungi penyedia AI (' + (e && e.message || 'jaringan') + ')');
+        x.retry = true; throw x;
+      }
     } else {
       const c = new AbortController(); const id = setTimeout(() => c.abort(), 60000);
       try {
@@ -366,11 +383,19 @@ const Tr = (() => {
       headers['X-Title'] = 'Jendela Baca';
     }
     let r;
-    try { r = await fetchT(url, { method: 'GET', headers }); }
-    catch (e) {
-      throw new Error('Gagal memuat daftar model (jaringan atau CORS): ' + (e && e.message ? e.message : 'error'));
+    if (hasNativeGet()) {
+      // Di APK: daftar model juga lewat jembatan native (bebas CORS).
+      try { r = await nativeRequest('GET', url, headers, null, 15000); }
+      catch (e) {
+        throw new Error(e && e.timeout ? 'Gagal memuat daftar model (waktu habis)' : 'Gagal memuat daftar model (jaringan): ' + (e && e.message ? e.message : 'error'));
+      }
+    } else {
+      try { r = await fetchT(url, { method: 'GET', headers }); }
+      catch (e) {
+        throw new Error('Gagal memuat daftar model (jaringan atau CORS): ' + (e && e.message ? e.message : 'error'));
+      }
     }
-    const raw = await r.text();
+    const raw = typeof r.text === 'function' ? await r.text() : String(r.text || '');
     if (!r.ok) throw httpError(r.status, raw);
     let d;
     try { d = JSON.parse(raw); } catch (e) { throw new Error('Daftar model bukan JSON yang valid'); }

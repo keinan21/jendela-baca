@@ -3,33 +3,41 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+// Kunci rilis opsional. Kata sandi tidak disimpan di repo; isi lewat environment saat build rilis.
+val jbKeystore = System.getenv("JB_KEYSTORE_PATH") ?: "../keystore/jendela-baca.jks"
+val jbStorePassword = System.getenv("JB_STORE_PASSWORD").orEmpty()
+val jbKeyPassword = System.getenv("JB_KEY_PASSWORD") ?: jbStorePassword
+val jbKeyAlias = System.getenv("JB_KEY_ALIAS") ?: "jendelabaca"
+val hasSigning = file(jbKeystore).exists() && jbStorePassword.isNotBlank() && jbKeyPassword.isNotBlank()
+
 android {
-    namespace = "io.github.iiddon.jendelabaca"
+    namespace = "io.github.keinan21.jendelabaca"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "io.github.iiddon.jendelabaca"
+        applicationId = "io.github.keinan21.jendelabaca"
         minSdk = 26
         targetSdk = 34
-        versionCode = 11
-        versionName = "1.10"
+        versionCode = 12
+        versionName = "1.11"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
     signingConfigs {
-        create("release") {
-            // Kunci khusus aplikasi pribadi ini (bukan rahasia): dipakai agar setiap update bisa dipasang di atas versi lama.
-            storeFile = file("../keystore/jendela-baca.jks")
-            storePassword = System.getenv("JB_STORE_PASSWORD") ?: ""
-            keyAlias = "jendelabaca"
-            keyPassword = System.getenv("JB_KEY_PASSWORD") ?: ""
+        if (hasSigning) {
+            create("release") {
+                storeFile = file(jbKeystore)
+                storePassword = jbStorePassword
+                keyAlias = jbKeyAlias
+                keyPassword = jbKeyPassword
+            }
         }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("release")
+            if (hasSigning) signingConfig = signingConfigs.getByName("release")
         }
     }
     compileOptions {

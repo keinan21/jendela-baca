@@ -1,4 +1,4 @@
-package io.github.iiddon.jendelabaca
+package io.github.keinan21.jendelabaca
 
 import android.content.Context
 import android.webkit.WebResourceResponse
