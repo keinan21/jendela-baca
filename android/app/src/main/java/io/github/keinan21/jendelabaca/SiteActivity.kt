@@ -1,4 +1,4 @@
-package io.github.iiddon.jendelabaca
+package io.github.keinan21.jendelabaca
 
 import android.annotation.SuppressLint
 import android.app.Activity
@@ -66,8 +66,8 @@ class SiteActivity : Activity() {
     private var pageDone = false
     private lateinit var adBtn: ImageView
     private fun paintAdBtn() {
-        adBtn.background = GradientDrawable().apply { setColor(if (adOn) ACCENT else CARD); cornerRadius = dp(12f); if (!adOn) setStroke(dp(2f).toInt(), Color.parseColor("#5A6180")) }
-        adBtn.setColorFilter(if (adOn) Color.parseColor("#1A1530") else Color.parseColor("#8E95B5"))
+        adBtn.background = GradientDrawable().apply { setColor(if (adOn) ACCENT else CARD); cornerRadius = dp(12f); if (!adOn) setStroke(dp(1f).toInt(), LINE) }
+        adBtn.setColorFilter(if (adOn) ON else MUTED)
         adBtn.contentDescription = if (adOn) "Blokir iklan: aktif" else "Blokir iklan: mati"
     }
     private fun note(m: String) { Toast.makeText(this, m, Toast.LENGTH_SHORT).show() }
@@ -76,8 +76,8 @@ class SiteActivity : Activity() {
     private fun curHost(): String? = try { Uri.parse(web.url ?: "").host } catch (e: Exception) { null }
 
     private fun paintOcrBtn() {
-        ocrBtn.background = GradientDrawable().apply { setColor(if (auto) ACCENT else CARD); cornerRadius = dp(12f); if (!auto) setStroke(dp(2f).toInt(), ACCENT) }
-        ocrBtn.setColorFilter(if (auto) Color.parseColor("#1A1530") else ACCENT)
+        ocrBtn.background = GradientDrawable().apply { setColor(if (auto) ACCENT else CARD); cornerRadius = dp(12f); if (!auto) setStroke(dp(1f).toInt(), LINE) }
+        ocrBtn.setColorFilter(if (auto) ON else MUTED)
     }
     private fun setAuto(on: Boolean) {
         auto = on; paintOcrBtn()
@@ -93,18 +93,21 @@ class SiteActivity : Activity() {
         if (auto) main.postDelayed(autoRun, 700)
     }
 
-    private val BG = Color.parseColor("#141A33")
-    private val CARD = Color.parseColor("#232A4A")
-    private val ACCENT = Color.parseColor("#F2B544")
-    private val TEXT = Color.parseColor("#EEF0F7")
+    private val BG = Color.parseColor("#F6F3EC")
+    private val CARD = Color.parseColor("#FFFDF8")
+    private val ACCENT = Color.parseColor("#2F5D50")
+    private val TEXT = Color.parseColor("#1E1B16")
+    private val ON = Color.parseColor("#FFFFFF")
+    private val MUTED = Color.parseColor("#6F685C")
+    private val LINE = Color.parseColor("#D8D1C2")
 
     private fun chip(label: String, filled: Boolean = false, onClick: () -> Unit): TextView {
         val t = TextView(this)
         t.text = label; t.textSize = 13f; t.typeface = Typeface.DEFAULT_BOLD; t.gravity = Gravity.CENTER
-        t.setTextColor(if (filled) Color.parseColor("#1A1530") else TEXT)
+        t.setTextColor(if (filled) ON else TEXT)
         val p = dp(10f).toInt(); t.setPadding(p, 0, p, 0)
         t.minWidth = dp(44f).toInt(); t.minHeight = dp(40f).toInt()
-        t.background = GradientDrawable().apply { setColor(if (filled) ACCENT else CARD); cornerRadius = dp(12f) }
+        t.background = GradientDrawable().apply { setColor(if (filled) ACCENT else CARD); cornerRadius = dp(12f); if (!filled) setStroke(dp(1f).toInt(), LINE) }
         t.setOnClickListener { onClick() }
         return t
     }
@@ -115,6 +118,9 @@ class SiteActivity : Activity() {
         lang = intent.getStringExtra("lang") ?: "id"
         script = assets.open("jb-translate.js").bufferedReader().use { it.readText() }
         window.statusBarColor = BG; window.navigationBarColor = BG
+        @Suppress("DEPRECATION")
+        window.decorView.systemUiVisibility = window.decorView.systemUiVisibility or
+            View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
 
         val root = FrameLayout(this).apply { setBackgroundColor(BG) }
         top = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(BG); elevation = dp(4f) }
@@ -128,10 +134,10 @@ class SiteActivity : Activity() {
         }
         add(chip("✕") { finish() })
         url = EditText(this).apply {
-            setSingleLine(); textSize = 14f; setTextColor(TEXT); setHintTextColor(Color.parseColor("#8E95B5"))
+            setSingleLine(); textSize = 14f; setTextColor(TEXT); setHintTextColor(MUTED)
             hint = "Alamat situs"; imeOptions = EditorInfo.IME_ACTION_GO; inputType = android.text.InputType.TYPE_TEXT_VARIATION_URI
             val p = dp(12f).toInt(); setPadding(p, 0, p, 0)
-            background = GradientDrawable().apply { setColor(CARD); cornerRadius = dp(12f) }
+            background = GradientDrawable().apply { setColor(CARD); cornerRadius = dp(12f); setStroke(dp(1f).toInt(), LINE) }
             setOnEditorActionListener { _, a, e -> if (a == EditorInfo.IME_ACTION_GO || e?.keyCode == KeyEvent.KEYCODE_ENTER) { go(text.toString()); true } else false }
             setSelectAllOnFocus(true)
             setOnFocusChangeListener { _, f -> if (f) showBar(true) else main.postDelayed(hideRun, 2500) }
@@ -178,7 +184,7 @@ class SiteActivity : Activity() {
         // pil kecil di atas untuk memunculkan bilah lagi
         tab = FrameLayout(this).apply {
             visibility = View.GONE; contentDescription = "Tampilkan bilah alamat"; isClickable = true
-            val pill = View(this@SiteActivity).apply { background = GradientDrawable().apply { setColor(Color.argb(170, 20, 26, 51)); cornerRadius = dp(8f); setStroke(dp(1f).toInt(), Color.argb(120, 242, 181, 68)) } }
+            val pill = View(this@SiteActivity).apply { background = GradientDrawable().apply { setColor(Color.argb(170, 30, 27, 22)); cornerRadius = dp(8f); setStroke(dp(1f).toInt(), Color.argb(120, 47, 93, 80)) } }
             addView(pill, FrameLayout.LayoutParams(dp(56f).toInt(), dp(8f).toInt(), Gravity.CENTER))
             setOnClickListener { showBar() }
         }

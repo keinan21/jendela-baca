@@ -1,5 +1,5 @@
 /* Jendela Baca — aplikasi utama */
-const VERSION = 17, VERSION_DATE = '24 Des 2026';
+const VERSION = 18, VERSION_DATE = '24 Des 2026';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1051,6 +1051,7 @@ async function webLoad(raw, push = true) {
   const url = normUrl(unwrapUrl(raw)); if (!url) return;
   if (window.JBNative && webMode() === 'asli') {
     // di APK: situs dibuka utuh (skrip berjalan) di browser bawaan aplikasi, lalu diterjemahkan langsung
+    try { Tr.syncNative(); } catch (e) {}
     JBNative.openSite(url, lang());
     const h = (Settings.get('webHist') || []).filter(x => x.u !== url); h.unshift({ u: url, t: host(url), at: Date.now() }); Settings.set('webHist', h.slice(0, 30));
     if (cur() !== 'browser') { stack = ['home', 'browser']; render(cur()); }
@@ -1673,6 +1674,7 @@ function ocrRun() {
   if (!rects.length) return;
   // tunggu gambar halaman selesai digambar
   if ($$('#rdArea .pdfpage').some(p => { const r = p.getBoundingClientRect(); const ar = $('#rdArea').getBoundingClientRect(); return r.bottom > ar.top && r.top < ar.bottom && !p.querySelector('canvas'); })) { clearTimeout(ocrT); ocrT = setTimeout(ocrRun, 400); return; }
+  try { Tr.syncNative(); } catch (e) {}
   if (JBNative.translateRegions) JBNative.translateRegions(JSON.stringify({ dpr: devicePixelRatio, rects, force: true, quiet: ocrAuto, tl: lang() }));
   else JBNative.translateScreen(lang());
 }
