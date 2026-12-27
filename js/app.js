@@ -1,5 +1,5 @@
 /* Jendela Baca — aplikasi utama */
-const VERSION = 18, VERSION_DATE = '24 Des 2026';
+const VERSION = 19, VERSION_DATE = '27 Des 2026';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -14,7 +14,8 @@ const SVG = {
   spark: '<svg viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M18 15l.7 2.3L21 18l-2.3.7L18 21l-.7-2.3L15 18l2.3-.7z"/></svg>',
   eye: '<svg viewBox="0 0 24 24"><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6z"/><circle cx="12" cy="12" r="2.6"/></svg>',
   eyeOff: '<svg viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 6.2A9.6 9.6 0 0 1 12 6c6.5 0 10 6 10 6a17 17 0 0 1-3.1 3.6M6.3 8.1A16.7 16.7 0 0 0 2 12s3.5 6 10 6a9.8 9.8 0 0 0 4-.8"/><path d="M9.9 9.9a2.6 2.6 0 0 0 3.7 3.7"/></svg>',
-  refresh: '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></svg>'
+  refresh: '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></svg>',
+  download: '<svg viewBox="0 0 24 24"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>'
 };
 const COVER_COLORS = [['#3D6AE0', '#7A4FD8'], ['#2F8F83', '#1E5E7A'], ['#D9675A', '#9C3D6B'], ['#E09A3D', '#B4532A'], ['#4C9A4A', '#2D6A4F'], ['#5A67D8', '#2C3E8F'], ['#C2185B', '#7B1FA2'], ['#00838F', '#1565C0']];
 const FMT = { pdf: 'PDF', epub: 'EPUB', docx: 'DOCX', txt: 'TXT', html: 'HTML', web: 'WEB', mobi: 'MOBI', azw3: 'AZW3', fb2: 'FB2', fbz: 'FB2', cbz: 'CBZ' };
@@ -1355,6 +1356,146 @@ function trMarkStale() {
   box.classList.add('stale');
   if (!box.querySelector('.tr-stale')) { const p = document.createElement('p'); p.className = 'tr-stale'; p.textContent = 'Pengaturan berubah · uji lagi untuk memastikan'; box.appendChild(p); }
 }
+
+/* Terjemahan offline: model OPUS-MT di browser lewat WebAssembly */
+const TR_OFF_PAIRS = ['en-id', 'id-en'];
+const trOff = { seq: 0, status: { 'en-id': null, 'id-en': null }, loading: null, progress: 0, loaded: 0, total: 0, file: '', err: {} };
+function trOffReset() {
+  trOff.seq++;
+  trOff.status = { 'en-id': null, 'id-en': null };
+  trOff.loading = null; trOff.progress = 0; trOff.loaded = 0; trOff.total = 0; trOff.file = '';
+  trOff.err = {};
+}
+function trOffAlive() { return sheetOpen() && Tr.config().engine === 'offline' && !!$('#trOffList'); }
+function trOffModel(pair) {
+  const m = Tr.offlineModels && Tr.offlineModels[pair];
+  if (m) return m;
+  return pair === 'id-en'
+    ? { id: 'Xenova/opus-mt-id-en', label: 'Indonesia → Inggris', size: '± 107 MB' }
+    : { id: 'Xenova/opus-mt-en-id', label: 'Inggris → Indonesia', size: '± 107 MB' };
+}
+function trOffMb(n) { return (n / 1048576).toFixed(1); }
+function trOffErrText(e) {
+  const s = String(e && e.message || e || 'Unduhan gagal').replace(/\s+/g, ' ').trim();
+  return s.slice(0, 160) || 'Unduhan gagal';
+}
+function trOffRowHtml(pair) {
+  const m = trOffModel(pair), label = esc(m.label), size = esc(m.size || '± 107 MB');
+  const st = trOff.status[pair] || null;
+  const loading = trOff.loading === pair, busy = !!trOff.loading;
+  const err = trOff.err[pair];
+  let info = '', act = '';
+  if (loading) {
+    const pct = Math.max(0, Math.min(100, Math.round(+trOff.progress || 0)));
+    const hasBytes = trOff.total > 0;
+    const bytes = hasBytes ? ` · ${trOffMb(trOff.loaded)} MB / ${trOffMb(trOff.total)} MB` : '';
+    info = `<small class="tr-off-st" role="status" aria-live="polite">${hasBytes ? 'Mengunduh model' : 'Menyiapkan model'}… ${pct}%${bytes}</small>
+      <div class="tr-off-bar" role="progressbar" aria-label="Unduh ${label}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${pct}"><span style="width:${pct}%"></span></div>`;
+    act = `<button type="button" class="tr-off-btn" disabled>Memuat…</button>`;
+  } else if (err) {
+    info = `<p class="tr-off-err" role="alert">${esc(err)}</p>`;
+    act = `<button type="button" class="tr-off-btn" data-off-dl="${esc(pair)}"${busy ? ' disabled' : ''}>Coba lagi</button>`;
+  } else if (st === 'ready') {
+    info = `<small class="tr-off-st">Siap offline · ${size}</small>`;
+    act = `<button type="button" class="tr-off-btn" data-off-rm="${esc(pair)}"${busy ? ' disabled' : ''}>Hapus</button>`;
+  } else if (st === 'partial') {
+    info = `<small class="tr-off-st">Unduhan belum lengkap · ${size}</small>`;
+    act = `<button type="button" class="tr-off-btn pri" data-off-dl="${esc(pair)}"${busy ? ' disabled' : ''}>Lanjutkan</button>`;
+  } else if (st === 'empty') {
+    info = `<small class="tr-off-st">Belum diunduh · ${size}</small>`;
+    act = `<button type="button" class="tr-off-btn pri" data-off-dl="${esc(pair)}"${busy ? ' disabled' : ''}>Unduh</button>`;
+  } else if (st === 'unsupported') {
+    info = `<p class="tr-off-note">Perangkat ini tidak mendukung penyimpanan model offline.</p>`;
+  } else {
+    info = `<small class="tr-off-st">Memeriksa…</small>`;
+    act = `<button type="button" class="tr-off-btn" disabled>Unduh</button>`;
+  }
+  return `<div class="tr-off-row${st === 'ready' && !loading && !err ? ' ready' : ''}" data-off-row="${esc(pair)}">
+    <div class="tr-off-info"><b>${label}</b>${info}</div>${act}
+  </div>`;
+}
+function trOffListHtml() { return TR_OFF_PAIRS.map(trOffRowHtml).join(''); }
+function trOffPaint() {
+  if (!trOffAlive()) return;
+  $('#trOffList').innerHTML = trOffListHtml();
+}
+async function trRefreshOff() {
+  if (!trOffAlive()) return;
+  const seq = ++trOff.seq;
+  try {
+    const st = Tr.offlineState && Tr.offlineState();
+    if (st && st.pair) {
+      if (st.phase === 'loading') {
+        trOff.loading = st.pair;
+        trOff.progress = Math.max(0, Math.min(100, +st.progress || 0));
+        trOff.loaded = +st.loaded || 0; trOff.total = +st.total || 0; trOff.file = st.file || '';
+      } else if (st.phase === 'error' && !trOff.err[st.pair]) {
+        trOff.err[st.pair] = trOffErrText(st.error);
+        if (trOff.loading === st.pair) trOff.loading = null;
+      }
+    }
+  } catch (e) {}
+  trOffPaint();
+  await Promise.all(TR_OFF_PAIRS.map(async pair => {
+    let r = null;
+    try { r = await Tr.offlineStatus(pair); } catch (e) {}
+    if (seq !== trOff.seq || !trOffAlive()) return;
+    if (r === 'ready' || r === 'partial' || r === 'empty' || r === 'unsupported') trOff.status[pair] = r;
+    else if (trOff.status[pair] == null) trOff.status[pair] = 'empty';
+    if (r === 'ready') { delete trOff.err[pair]; if (trOff.loading === pair) trOff.loading = null; }
+  }));
+  if (seq !== trOff.seq || !trOffAlive()) return;
+  trOffPaint();
+}
+async function trOffDownload(pair) {
+  if (!TR_OFF_PAIRS.includes(pair) || trOff.loading) return;
+  delete trOff.err[pair];
+  if (trOff.status[pair] === 'ready') trOff.status[pair] = 'empty';
+  trOff.loading = pair; trOff.progress = 0; trOff.loaded = 0; trOff.total = 0; trOff.file = '';
+  trOffPaint();
+  try {
+    await Tr.offlineDownload(pair);
+    if (trOff.loading === pair) trOff.loading = null;
+    delete trOff.err[pair]; trOff.status[pair] = 'ready';
+    trOffPaint();
+    toast('Model offline siap');
+  } catch (e) {
+    if (trOff.loading === pair) trOff.loading = null;
+    if (!trOff.err[pair]) trOff.err[pair] = trOffErrText(e);
+    trOffPaint();
+  }
+  if (trOffAlive()) trRefreshOff();
+}
+async function trOffRemove(pair) {
+  if (!TR_OFF_PAIRS.includes(pair) || trOff.loading) return;
+  const m = trOffModel(pair);
+  const ok = await confirmDlg({ title: 'Hapus model offline?', text: `Model ${m.label} akan dihapus dari perangkat. Perlu internet untuk mengunduhnya lagi.`, ok: 'Hapus', danger: true });
+  if (!ok) return;
+  try {
+    await Tr.offlineRemove(pair);
+    delete trOff.err[pair];
+    if (trOff.status[pair] === 'ready') trOff.status[pair] = 'empty';
+    trOffPaint();
+    toast('Model offline dihapus');
+  } catch (e) {
+    trOff.err[pair] = trOffErrText(e);
+    trOffPaint();
+  }
+  if (trOffAlive()) trRefreshOff();
+}
+function trOfflineHtml(c) {
+  return `<div class="tr-note"><b>Gratis &amp; bisa offline</b><span>Model OPUS-MT (Helsinki-NLP) berjalan di browser lewat WebAssembly. Unduh sekali, lalu terjemahan Inggris ↔ Indonesia jalan tanpa internet. Kualitas di bawah Google/model AI dan hanya mendukung pasangan Inggris ↔ Indonesia.</span></div>
+    <p class="tr-off-size">Sekali unduh ± 107 MB per arah + mesin ± 27 MB. Butuh internet saat pengunduhan pertama.</p>
+    <div class="tr-off-list" id="trOffList">${trOffListHtml()}</div>
+    <div class="tr-toggle">
+      <span class="lbl" id="trFbLbl">Pakai Google jika model offline gagal<small>Cadangan saat model belum diunduh, error, atau bahasa tidak didukung.</small></span>
+      <button type="button" class="switch" role="switch" id="trFb" aria-checked="${!!c.fallback}" aria-labelledby="trFbLbl"></button>
+    </div>
+    ${window.JBNative ? `<p class="tr-warn">Di APK, Mode Asli dan terjemahan gambar tetap memakai Google.</p>` : ''}
+    <button type="button" class="btn block tr-testbtn" id="trTest">Uji terjemahan</button>
+    <div class="tr-test" id="trTestBox" hidden></div>
+    <p class="tr-foot">Kamus ketuk kata tetap memakai Google.</p>`;
+}
 function trGoogleHtml() {
   return `<div class="tr-note"><b>Gratis, tanpa kunci</b><span>Google Terjemahan langsung aktif di semua perangkat. Cocok kalau kamu ingin cepat dan sederhana.</span></div>
     <button type="button" class="tr-link" data-eng="ai">Coba model AI…</button>
@@ -1408,20 +1549,23 @@ function trAiHtml(c, p, oldApk) {
 }
 function trSheetHtml() {
   const c = Tr.config();
-  const ai = c.engine === 'ai';
+  const eng = c.engine === 'ai' ? 'ai' : c.engine === 'offline' ? 'offline' : 'google';
   const p = Tr.presets[c.provider] || {};
   const oldApk = !!window.JBNative && typeof window.JBNative.setTranslatorConfig !== 'function';
   return `<h3>Mesin terjemahan</h3>
-    <p class="tr-intro">Google gratis dan langsung jalan tanpa kunci. Model AI lebih paham konteks dan memakai kunci API kamu sendiri yang tersimpan di perangkat ini.</p>
+    <p class="tr-intro">Google gratis dan langsung jalan tanpa kunci. Model AI lebih paham konteks dengan kunci API kamu sendiri. Offline memakai model OPUS-MT di browser untuk Inggris ↔ Indonesia tanpa internet.</p>
     <div class="tr-engines" role="group" aria-label="Pilih mesin">
-      <button type="button" class="tr-eng ${ai ? '' : 'on'}" data-eng="google" aria-pressed="${!ai}"><span class="tr-ico">${SVG.globe}</span><b>Google Terjemahan</b><small>Gratis · tanpa kunci</small></button>
-      <button type="button" class="tr-eng ${ai ? 'on' : ''}" data-eng="ai" aria-pressed="${ai}"><span class="tr-ico">${SVG.spark}</span><b>Model AI</b><small>Lebih peka konteks</small></button>
+      <button type="button" class="tr-eng ${eng === 'google' ? 'on' : ''}" data-eng="google" aria-pressed="${eng === 'google'}"><span class="tr-ico">${SVG.globe}</span><b>Google</b><small>Gratis · langsung jalan</small></button>
+      <button type="button" class="tr-eng ${eng === 'ai' ? 'on' : ''}" data-eng="ai" aria-pressed="${eng === 'ai'}"><span class="tr-ico">${SVG.spark}</span><b>Model AI</b><small>Lebih peka konteks</small></button>
+      <button type="button" class="tr-eng ${eng === 'offline' ? 'on' : ''}" data-eng="offline" aria-pressed="${eng === 'offline'}"><span class="tr-ico">${SVG.download}</span><b>Offline</b><small>OPUS-MT · en↔id</small></button>
     </div>
-    ${ai ? trAiHtml(c, p, oldApk) : trGoogleHtml()}
+    ${eng === 'ai' ? trAiHtml(c, p, oldApk) : eng === 'offline' ? trOfflineHtml(c) : trGoogleHtml()}
     <button type="button" class="btn primary block tr-done" id="trDone">Selesai</button>`;
 }
 function trAfterDraw() {
-  const c = Tr.config(); if (c.engine !== 'ai') return;
+  const c = Tr.config();
+  if (c.engine === 'offline') { trRefreshOff(); return; }
+  if (c.engine !== 'ai') return;
   if (trCanLoad(c)) trLoadModels(); else { trModels.status = 'idle'; trUpdatePanel(); }
 }
 function drawTrSheet(sh) {
@@ -1432,10 +1576,14 @@ function drawTrSheet(sh) {
   sh.onclick = async e => {
     const eng = e.target.closest('[data-eng]');
     if (eng) {
-      const want = eng.dataset.eng === 'ai' ? 'ai' : 'google';
-      if (Tr.config().engine !== want) { Tr.setEngine(want); trResetModelState(); trTest.sig = null; drawTrSheet(sh); trAfterDraw(); }
+      const want = ['google', 'ai', 'offline'].includes(eng.dataset.eng) ? eng.dataset.eng : 'google';
+      if (Tr.config().engine !== want) { Tr.setEngine(want); trOff.seq++; trResetModelState(); trTest.sig = null; drawTrSheet(sh); trAfterDraw(); }
       return;
     }
+    const dl = e.target.closest('[data-off-dl]');
+    if (dl) { await trOffDownload(dl.dataset.offDl); return; }
+    const rm = e.target.closest('[data-off-rm]');
+    if (rm) { await trOffRemove(rm.dataset.offRm); return; }
     const eye = e.target.closest('#trEye');
     if (eye) {
       const inp = sh.querySelector('#trKey'); if (!inp) return;
@@ -1469,9 +1617,9 @@ function drawTrSheet(sh) {
   };
 }
 function openTranslateSheet() {
-  trResetModelState(); trTest.busy = false; trTest.sig = null;
+  trResetModelState(); trOffReset(); trTest.busy = false; trTest.sig = null;
   const sh = openSheet('<h3>Mesin terjemahan</h3>', () => {
-    trModelSeq++; clearTimeout(trModelTimer); trTest.busy = false;
+    trModelSeq++; trOff.seq++; clearTimeout(trModelTimer); trTest.busy = false;
     if (cur() === 'settings') renderSettings();
   });
   sh.classList.add('tr-sheet');
@@ -1499,10 +1647,12 @@ async function trRunTest() {
   }
   box.hidden = false; trTest.sig = sig;
   if (trSig() !== sig) trMarkStale();
+  if (Tr.config().engine === 'offline') trRefreshOff();
 }
 function renderSettings() {
   const s = Settings.all(); const t = Themes.current();
   const sum = Tr.summary();
+  const sumEng = sum.engine === 'offline' ? 'offline' : sum.engine === 'ai' ? 'ai' : 'google';
   const o = (k, v, l) => `<button data-k="${k}" data-v="${v}" class="${String(s[k]) === String(v) ? 'on' : ''}">${l}</button>`;
   const sw = (k) => `<button class="switch" role="switch" data-sw="${k}" aria-checked="${!!s[k]}" aria-label="${k}"></button>`;
   $('#settingsBody').innerHTML = `
@@ -1521,7 +1671,7 @@ function renderSettings() {
     </div>
     <div class="set-h">Terjemahan</div><div class="set-group">
       <button class="tr-open" id="goTranslate">
-        <span class="tr-ico ${sum.engine === 'ai' ? 'ai' : ''}">${sum.engine === 'ai' ? SVG.spark : SVG.globe}</span>
+        <span class="tr-ico ${sumEng === 'ai' ? 'ai' : sumEng === 'offline' ? 'off' : ''}">${sumEng === 'ai' ? SVG.spark : sumEng === 'offline' ? SVG.download : SVG.globe}</span>
         <span class="lbl"><b>${esc(sum.title)}</b><small>${esc(sum.sub)}</small></span>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
       </button>
@@ -1576,13 +1726,42 @@ $('#sheet').addEventListener('change', e => {
   const id = e.target.value; if (!Tr.presets[id] || Tr.config().provider === id) return;
   Tr.setProvider(id); trResetModelState(); trTest.sig = null; drawTrSheet($('#sheet')); trAfterDraw();
 });
-// AI gagal lalu jatuh ke Google: beri tahu sekali, jangan sampai toast beruntun
+// AI/offline gagal lalu jatuh ke Google: beri tahu sekali, jangan sampai toast beruntun
 let trFbToastT = 0;
 window.addEventListener('jb-tr-fallback', e => {
   const now = Date.now();
   if (now - trFbToastT < 6000) return; trFbToastT = now;
-  const msg = String(e && e.detail && e.detail.message || '').replace(/[·\s]+/g, ' ').trim().slice(0, 38);
-  toast('Model AI gagal, sementara pakai Google' + (msg ? ' · ' + msg : ''), null, null, 5000);
+  const d = e && e.detail || {};
+  const who = d.engine === 'offline' ? 'Model offline' : 'Model AI';
+  const msg = String(d.message || '').replace(/[·\s]+/g, ' ').trim().slice(0, 38);
+  toast(who + ' gagal, sementara pakai Google' + (msg ? ' · ' + msg : ''), null, null, 5000);
+});
+// unduhan model offline: perbarui daftar model, status pembaca, dan tombol uji
+window.addEventListener('jb-tr-offline', e => {
+  const d = e && e.detail; if (!d || !d.pair) return;
+  const pair = d.pair, phase = d.phase;
+  const pct = Math.max(0, Math.min(100, Math.round(+d.progress || 0)));
+  if (phase === 'loading') {
+    trOff.loading = pair; trOff.progress = pct;
+    trOff.loaded = +d.loaded || 0; trOff.total = +d.total || 0; trOff.file = d.file || '';
+    if (trOffAlive()) trOffPaint();
+  } else if (phase === 'ready') {
+    if (trOff.loading === pair) trOff.loading = null;
+    trOff.status[pair] = 'ready'; delete trOff.err[pair];
+    if (trOffAlive()) trOffPaint();
+  } else if (phase === 'error') {
+    if (trOff.loading === pair) trOff.loading = null;
+    if (!trOff.err[pair]) trOff.err[pair] = trOffErrText(d.error);
+    if (trOffAlive()) trOffPaint();
+  }
+  if (cur() === 'reader' && phase === 'loading') statusSet('#rdStatus', 'Menyiapkan model offline… ' + pct + '%', 'load');
+  if (trTest.busy && Tr.config().engine === 'offline') {
+    const btn = $('#trTest');
+    if (btn && btn.isConnected) {
+      if (phase === 'loading') btn.textContent = 'Menyiapkan model… ' + pct + '%';
+      else if (phase === 'ready') btn.textContent = 'Menguji…';
+    }
+  }
 });
 
 /* ===================== pemilih tema ===================== */

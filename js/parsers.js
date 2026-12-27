@@ -14,19 +14,18 @@ const Parsers = (() => {
   const CONTAINER = new Set(['DIV', 'SECTION', 'ARTICLE', 'BODY', 'MAIN', 'HEADER', 'FOOTER', 'ASIDE', 'UL', 'OL', 'DL', 'FIGURE', 'TABLE', 'TBODY', 'THEAD', 'TR', 'NAV', 'CENTER', 'SPAN', 'A', 'FORM', 'DETAILS']);
   const SKIP = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT', 'TEMPLATE', 'IFRAME', 'BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'HEAD', 'svg', 'SVG', 'MATH']);
 
-  function hasBlockChild(el) {
-    for (const c of el.children) { const n = c.tagName.toUpperCase(); if (BLOCK.has(n) || (CONTAINER.has(n) && n !== 'SPAN' && n !== 'A') || n === 'IMG' || n === 'HR' || n === 'BR' && false) return true; }
-    return false;
-  }
   // Ubah elemen DOM menjadi daftar blok
   function walk(root, opts = {}) {
     const out = [];
-    const pushText = (t, x, el) => {
+    const tag = el => (el.tagName || '').toUpperCase();
+    const validLink = l => l.t && l.u && !l.u.startsWith('#') && !l.u.startsWith('javascript');
+    const pushText = (t, x, el, links) => {
       x = norm(x); if (!x) return;
       const b = { t, x };
-      if (opts.links && el) {
-        const ls = [...el.querySelectorAll('a[href]')].map(a => ({ t: norm(a.textContent).slice(0, 60), u: a.getAttribute('href') })).filter(l => l.t && l.u && !l.u.startsWith('#') && !l.u.startsWith('javascript'));
-        if (ls.length) b.links = ls.slice(0, 8);
+      if (opts.links) {
+        const ls = links ? links.slice() : el ? [...el.querySelectorAll('a[href]')].map(a => ({ t: norm(a.textContent).slice(0, 60), u: a.getAttribute('href') })) : [];
+        const ok = ls.filter(validLink);
+        if (ok.length) b.links = ok.slice(0, 8);
       }
       out.push(b);
     };
@@ -34,29 +33,51 @@ const Parsers = (() => {
       const src = el.getAttribute('src') || el.getAttribute('xlink:href') || el.getAttribute('href') || el.getAttribute('data-src');
       if (src && !src.startsWith('data:image/gif')) out.push({ t: 'img', src, alt: norm(el.getAttribute('alt') || '') });
     };
-    const rec = (el) => {
-      for (const c of el.childNodes) {
-        if (c.nodeType === 3) { if (norm(c.textContent).length > 1) pushText('p', c.textContent); continue; }
-        if (c.nodeType !== 1) continue;
-        const n = c.tagName.toUpperCase();
-        if (SKIP.has(c.tagName) || SKIP.has(n)) { if (n === 'SVG' && opts.images) c.querySelectorAll('image').forEach(imgOf); continue; }
-        if (n === 'IMG' || n === 'IMAGE') { if (opts.images) imgOf(c); continue; }
-        if (/^H[1-6]$/.test(n)) { pushText(n === 'H1' || n === 'H2' ? 'h' : 'h2', c.textContent, c); continue; }
-        if (n === 'PRE') { const x = (c.textContent || '').trim(); if (x) out.push({ t: 'pre', x: x.slice(0, 4000) }); continue; }
-        if (n === 'LI' || n === 'DD' || n === 'DT') { if (hasBlockChild(c)) rec(c); else pushText('li', c.textContent, c); continue; }
-        if (n === 'BLOCKQUOTE') { if (hasBlockChild(c)) { const s = out.length; rec(c); for (let i = s; i < out.length; i++) if (out[i].t === 'p') out[i].t = 'q'; } else pushText('q', c.textContent, c); continue; }
-        if (BLOCK.has(n)) {
-          if (opts.images) c.querySelectorAll('img,image').forEach(imgOf);
-          if (hasBlockChild(c)) rec(c); else pushText('p', c.textContent, c);
-          continue;
-        }
-        if (CONTAINER.has(n) || true) {
-          if (hasBlockChild(c)) rec(c);
-          else { if (opts.images) c.querySelectorAll('img,image').forEach(imgOf); pushText('p', c.textContent, c); }
-        }
-      }
+    const svgImages = (el) => {
+      let ims = [];
+      try { ims = [...el.getElementsByTagNameNS('*', 'image')]; } catch (e) {}
+      if (!ims.length) ims = [...el.querySelectorAll('image')];
+      return ims;
     };
-    rec(root);
+    function processContainer(el, defaultType) {
+      let buf = '', links = [];
+      const flush = () => { if (buf) pushText(defaultType, buf, null, links); buf = ''; links = []; };
+      const visit = (node) => {
+        if (node.nodeType === 3) { buf += node.textContent; return; }
+        if (node.nodeType !== 1) return;
+        const c = node, n = tag(c);
+        if (SKIP.has(c.tagName) || SKIP.has(n)) {
+          if (n === 'SVG' && opts.images) svgImages(c).forEach(im => { flush(); imgOf(im); });
+          return;
+        }
+        if (n === 'IMG' || n === 'IMAGE') { if (opts.images) { flush(); imgOf(c); } return; }
+        if (n === 'BR') { buf += ' '; return; }
+        if (/^H[1-6]$/.test(n)) { flush(); pushText(n === 'H1' || n === 'H2' ? 'h' : 'h2', c.textContent, c); return; }
+        if (n === 'PRE') { flush(); const x = (c.textContent || '').trim(); if (x) out.push({ t: 'pre', x: x.slice(0, 4000) }); return; }
+        if (BLOCK.has(n) || (CONTAINER.has(n) && n !== 'SPAN' && n !== 'A')) { flush(); processElement(c); return; }
+        if (n === 'A' && opts.links) {
+          const u = c.getAttribute('href'), tx = norm(c.textContent).slice(0, 60);
+          if (validLink({ t: tx, u })) links.push({ t: tx, u });
+        }
+        for (const ch of c.childNodes) visit(ch);
+      };
+      for (const ch of el.childNodes) visit(ch);
+      flush();
+    }
+    function processElement(el) {
+      const n = tag(el);
+      if (/^H[1-6]$/.test(n)) { pushText(n === 'H1' || n === 'H2' ? 'h' : 'h2', el.textContent, el); return; }
+      if (n === 'PRE') { const x = (el.textContent || '').trim(); if (x) out.push({ t: 'pre', x: x.slice(0, 4000) }); return; }
+      if (n === 'BLOCKQUOTE') {
+        const s = out.length;
+        processContainer(el, 'q');
+        for (let i = s; i < out.length; i++) if (out[i].t === 'p') out[i].t = 'q';
+        return;
+      }
+      if (n === 'LI' || n === 'DD' || n === 'DT') { processContainer(el, 'li'); return; }
+      processContainer(el, 'p');
+    }
+    processContainer(root, 'p');
     // gabungkan blok sangat pendek yang bertetangga? biarkan apa adanya, pecah blok yang terlalu panjang
     const fin = [];
     for (const b of out) {
@@ -98,8 +119,11 @@ const Parsers = (() => {
     try {
       let src = blobOrCanvas;
       if (blobOrCanvas instanceof Blob) src = await createImageBitmap(blobOrCanvas);
-      const w = 180, h = Math.round(w * (src.height / src.width));
-      const c = document.createElement('canvas'); c.width = w; c.height = Math.min(h, 300);
+      const sw = src.width || src.naturalWidth || 1, sh = src.height || src.naturalHeight || 1;
+      // perkecil proporsional agar muat di kotak 180x300 tanpa memotong gambar
+      const k = Math.min(180 / sw, 300 / sh, 1);
+      const w = Math.max(1, Math.round(sw * k)), h = Math.max(1, Math.round(sh * k));
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
       c.getContext('2d').drawImage(src, 0, 0, w, h);
       return c.toDataURL('image/jpeg', .78);
     } catch (e) { return null; }
@@ -122,7 +146,7 @@ const Parsers = (() => {
   function parseHtml(text, name) {
     const doc = new DOMParser().parseFromString(text, 'text/html');
     const title = norm(doc.title) || name;
-    const blocks = walk(doc.body || doc.documentElement, { images: false });
+    const blocks = walk(doc.body || doc.documentElement, { images: true });
     return wrap(splitByHeading(blocks, 'Bagian'), { title });
   }
 
@@ -139,7 +163,24 @@ const Parsers = (() => {
   async function parseEpub(buf, name) {
     await loadScript('vendor/jszip.min.js');
     const zip = await window.JSZip.loadAsync(buf);
-    const read = async p => { const f = zip.file(p) || zip.file(decodeURIComponent(p)); return f ? f.async('string') : null; };
+    // cari entri zip: cocokkan persis, lalu hasil decode URI, lalu tanpa peduli huruf besar/kecil
+    let lower = null;
+    const findFile = p => {
+      if (!p) return null;
+      const clean = String(p).replace(/^\.?\//, '');
+      let f = zip.file(p) || zip.file(clean);
+      if (f) return f;
+      try { const d = decodeURIComponent(clean); f = zip.file(d); if (f) return f; } catch (e) {}
+      if (!lower) {
+        lower = new Map();
+        for (const k of Object.keys(zip.files)) {
+          const lk = k.replace(/^\.?\//, '').toLowerCase();
+          if (!lower.has(lk)) lower.set(lk, zip.files[k]);
+        }
+      }
+      return lower.get(clean.toLowerCase()) || null;
+    };
+    const read = async p => { const f = findFile(p); return f ? f.async('string') : null; };
     const xml = s => new DOMParser().parseFromString(s, 'application/xml');
     const cont = await read('META-INF/container.xml');
     if (!cont) throw new Error('File EPUB tidak lengkap');
@@ -147,10 +188,11 @@ const Parsers = (() => {
     const base = opfPath.includes('/') ? opfPath.slice(0, opfPath.lastIndexOf('/') + 1) : '';
     const opf = xml(await read(opfPath));
     const resolve = (from, rel) => {
-      rel = rel.split('#')[0];
+      rel = (rel || '').split('#')[0];
       const parts = (from.slice(0, from.lastIndexOf('/') + 1) + rel).split('/');
       const st = []; for (const p of parts) { if (p === '..') st.pop(); else if (p !== '.' && p !== '') st.push(p); }
-      return decodeURIComponent(st.join('/'));
+      const s = st.join('/');
+      try { return decodeURIComponent(s); } catch (e) { return s; }
     };
     const man = {};
     opf.querySelectorAll('manifest > item').forEach(it => { man[it.getAttribute('id')] = { href: resolve(opfPath, it.getAttribute('href')), type: it.getAttribute('media-type'), props: it.getAttribute('properties') || '' }; });
@@ -179,7 +221,7 @@ const Parsers = (() => {
       let ci = Object.values(man).find(m => m.props.includes('cover-image'));
       if (!ci) { const meta = opf.querySelector('meta[name="cover"]'); if (meta) ci = man[meta.getAttribute('content')]; }
       if (!ci) ci = Object.values(man).find(m => /image/.test(m.type) && /cover/i.test(m.href));
-      if (ci) { const b = await zip.file(ci.href).async('blob'); cover = await thumb(b); }
+      if (ci) { const f = findFile(ci.href); if (f) { const b = await f.async('blob'); cover = await thumb(b); } }
     } catch (e) {}
     const urls = {};
     const sections = spine.map((s, i) => ({ title: toc[s.href] || null, href: s.href, blocks: null }));
@@ -194,8 +236,10 @@ const Parsers = (() => {
         const body = d.body || d.getElementsByTagName('body')[0] || d.documentElement;
         const blocks = walk(body, { images: true });
         for (const b of blocks) if (b.t === 'img') {
+          // gambar data: / http(s): tidak ada di dalam zip
+          if (/^(data:|https?:)/i.test(b.src)) continue;
           const p = resolve(sec.href, b.src);
-          if (!urls[p]) { const f = zip.file(p); if (f) urls[p] = URL.createObjectURL(await f.async('blob')); }
+          if (!urls[p]) { const f = findFile(p); if (f) urls[p] = URL.createObjectURL(await f.async('blob')); }
           b.src = urls[p] || '';
         }
         sec.blocks = blocks.filter(b => b.t !== 'img' || b.src);

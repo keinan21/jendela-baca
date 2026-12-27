@@ -1,7 +1,9 @@
 /* Terjemahan + kamus.
-   Mesin terjemahan: Google (gratis, tanpa kunci) atau model AI OpenAI-compatible
+   Mesin terjemahan: Google (gratis, tanpa kunci), model AI OpenAI-compatible
    (OpenRouter, Index-Translate, Cohere, Vercel AI Gateway, Gemini, Groq, Requesty,
-   Mistral, atau server sendiri). Pilihan mesin, model, dan kunci API disimpan di
+   Mistral, atau server sendiri), atau offline OPUS-MT lewat @huggingface/transformers
+   (Inggris ↔ Indonesia, model Xenova/opus-mt-en-id & Xenova/opus-mt-id-en, tanpa
+   jaringan setelah diunduh). Pilihan mesin, model, dan kunci API disimpan di
    perangkat lewat Settings. */
 const Tr = (() => {
   const mem = new Map();
@@ -91,7 +93,7 @@ const Tr = (() => {
     const p = PRESETS[provider];
     const keys = obj(s.trKeys), models = obj(s.trModels), urls = obj(s.trBaseUrls);
     const hasModel = Object.prototype.hasOwnProperty.call(models, provider);
-    const engine = s.trEngine === 'ai' ? 'ai' : 'google';
+    const engine = s.trEngine === 'ai' ? 'ai' : s.trEngine === 'offline' ? 'offline' : 'google';
     const override = String(urls[provider] || '').trim();
     const legacy = provider === 'custom' ? String(s.trCustomUrl || '').trim() : '';
     const baseUrl = trimSlash(override || legacy || p.baseUrl || '');
@@ -111,7 +113,7 @@ const Tr = (() => {
     };
   }
   function persist(patch) {
-    if (patch.engine !== undefined) Settings.set('trEngine', patch.engine === 'ai' ? 'ai' : 'google');
+    if (patch.engine !== undefined) Settings.set('trEngine', patch.engine === 'ai' ? 'ai' : patch.engine === 'offline' ? 'offline' : 'google');
     if (patch.provider !== undefined && PRESETS[patch.provider]) Settings.set('trProvider', patch.provider);
     const c = config();
     if (patch.apiKey !== undefined) {
@@ -144,6 +146,7 @@ const Tr = (() => {
   }
   function summary() {
     const c = config();
+    if (c.engine === 'offline') return { engine: 'offline', title: 'Offline · OPUS-MT', sub: 'Gratis · tanpa kunci · Inggris ↔ Indonesia' };
     if (c.engine !== 'ai') return { engine: 'google', title: 'Google Terjemahan', sub: 'Gratis · tanpa kunci' };
     const sub = !c.keyRequired ? 'Model AI · tanpa kunci'
       : c.apiKey ? 'Model AI · kunci tersimpan di perangkat' : 'Model AI · kunci API belum diisi';
@@ -412,21 +415,386 @@ const Tr = (() => {
     return out.slice();
   }
 
+  // ---------- offline OPUS-MT (transformers.js + ONNX Runtime Web WASM) ----------
+  const OFFLINE_CACHE = 'transformers-cache';
+  const OFFLINE_PAIR_ERR = 'Model offline hanya mendukung Inggris ↔ Indonesia.';
+  const OFFLINE_UNSUPPORTED_ERR = 'Perangkat ini tidak mendukung terjemahan offline.';
+  const OFFLINE_LOAD_ERR = 'Gagal memuat model offline. Pastikan internet aktif saat mengunduh model pertama kali, lalu coba lagi.';
+  const OFFLINE_MAX = 900;
+  const offlineModels = {
+    'en-id': { id: 'Xenova/opus-mt-en-id', label: 'Inggris → Indonesia', size: '± 107 MB' },
+    'id-en': { id: 'Xenova/opus-mt-id-en', label: 'Indonesia → Inggris', size: '± 107 MB' }
+  };
+  const offlineSupported = () => typeof caches !== 'undefined' && typeof WebAssembly !== 'undefined';
+  const vendorURL = name => new URL('vendor/' + name, document.baseURI).href;
+
+  let offState = null;
+  let progFiles = new Map();
+  let lastProgPct = -1, lastProgAt = 0;
+  const numVal = v => {
+    if (typeof v === 'number' && isFinite(v) && v >= 0) return v;
+    if (typeof v === 'string' && v.trim() !== '' && isFinite(+v) && +v >= 0) return +v;
+    return -1;
+  };
+  function offSnapshot(extra) {
+    const d = {
+      pair: offState ? offState.pair : '',
+      phase: offState ? offState.phase : 'loading',
+      progress: offState ? offState.progress : 0,
+      loaded: offState ? offState.loaded : 0,
+      total: offState ? offState.total : 0,
+      file: offState ? offState.file : ''
+    };
+    if (offState && offState.error !== undefined) d.error = offState.error;
+    if (extra) Object.assign(d, extra);
+    return d;
+  }
+  function emitOffline(detail) {
+    try {
+      if (typeof window !== 'undefined' && window.dispatchEvent) window.dispatchEvent(new CustomEvent('jb-tr-offline', { detail }));
+    } catch (_) {}
+  }
+  function startOffline(pair) {
+    progFiles = new Map();
+    lastProgPct = -1; lastProgAt = 0;
+    offState = { pair, phase: 'loading', progress: 0, loaded: 0, total: 0, file: '' };
+    emitOffline(offSnapshot());
+  }
+  function recomputeOffline() {
+    let loaded = 0, total = 0;
+    for (const f of progFiles.values()) { loaded += f.loaded || 0; total += f.total || 0; }
+    if (total > 0 && loaded > total) loaded = total;
+    const pct = total > 0 ? Math.min(100, Math.floor(loaded / total * 100)) : 0;
+    if (offState) { offState.loaded = loaded; offState.total = total; offState.progress = pct; }
+    const now = Date.now();
+    if (pct === lastProgPct && now - lastProgAt < 100) return;
+    lastProgPct = pct; lastProgAt = now;
+    emitOffline(offSnapshot());
+  }
+  function onOfflineProgress(pair, ev) {
+    if (!ev || typeof ev !== 'object') return;
+    if (!offState || offState.pair !== pair) return;
+    const status = ev.status;
+    const full = typeof ev.file === 'string' ? ev.file : (typeof ev.name === 'string' ? ev.name : '');
+    const base = full ? full.split(/[\\/]/).pop() : '';
+    const fileKey = full || base || ('file' + progFiles.size);
+    if (status === 'initiate') {
+      if (!progFiles.has(fileKey)) progFiles.set(fileKey, { loaded: 0, total: 0 });
+      if (base) offState.file = base;
+    } else if (status === 'progress') {
+      const prev = progFiles.get(fileKey) || { loaded: 0, total: 0 };
+      let total = numVal(ev.total) > 0 ? numVal(ev.total) : (prev.total || 0);
+      let loaded = numVal(ev.loaded) >= 0 ? numVal(ev.loaded) : prev.loaded;
+      const evPct = numVal(ev.progress);
+      if (!total && evPct > 0 && loaded > 0) total = Math.round(loaded * 100 / evPct);
+      if (total > 0 && loaded > total) loaded = total;
+      progFiles.set(fileKey, { loaded, total });
+      if (base) offState.file = base;
+    } else if (status === 'done') {
+      const prev = progFiles.get(fileKey) || { loaded: 0, total: 0 };
+      const total = numVal(ev.total) > 0 ? numVal(ev.total) : (prev.total || 0);
+      const loaded = total > 0 ? total : prev.loaded;
+      progFiles.set(fileKey, { loaded, total });
+      if (base) offState.file = base;
+    } else if (status === 'ready') {
+      if (base) offState.file = base;
+    } else {
+      return;
+    }
+    recomputeOffline();
+  }
+  function finishOffline(pair) {
+    if (!offState || offState.pair !== pair) return;
+    const total = offState.total || offState.loaded;
+    offState.phase = 'ready';
+    offState.progress = 100;
+    offState.total = total;
+    offState.loaded = total;
+    delete offState.error;
+    emitOffline(offSnapshot());
+  }
+  function failOffline(pair, message) {
+    if (offState && offState.pair === pair) {
+      offState.phase = 'error';
+      offState.error = message;
+      emitOffline(offSnapshot());
+    } else {
+      emitOffline({ pair, phase: 'error', progress: 0, loaded: 0, total: 0, file: '', error: message });
+    }
+  }
+  function offlineState() {
+    if (!offState) return null;
+    const d = { pair: offState.pair, phase: offState.phase, progress: offState.progress, loaded: offState.loaded, total: offState.total, file: offState.file };
+    if (offState.error !== undefined) d.error = offState.error;
+    return d;
+  }
+  function friendlyOfflineError(e) {
+    const raw = String((e && e.message) || e || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+    return OFFLINE_LOAD_ERR + (raw ? ' (' + raw + ')' : '');
+  }
+
+  let tfMod = null, tfPromise = null;
+  async function loadTransformers() {
+    if (tfMod) return tfMod;
+    if (!tfPromise) {
+      tfPromise = import(vendorURL('transformers.min.js')).then(m => {
+        const T = m && typeof m.pipeline === 'function' ? m : (m && m.default && typeof m.default.pipeline === 'function' ? m.default : m);
+        if (!T || typeof T.pipeline !== 'function') throw new Error('runtime transformers tidak tersedia');
+        const env = T.env || (m && m.env);
+        if (env) {
+          try { env.allowLocalModels = false; } catch (_) {}
+          try { env.useBrowserCache = true; } catch (_) {}
+          try { env.useWasmCache = true; } catch (_) {}
+          const wasm = env.backends && env.backends.onnx && env.backends.onnx.wasm;
+          if (wasm) {
+            wasm.wasmPaths = {
+              mjs: vendorURL('ort-wasm-simd-threaded.asyncify.mjs'),
+              wasm: vendorURL('ort-wasm-simd-threaded.asyncify.wasm')
+            };
+            try { wasm.useWasmCache = true; } catch (_) {}
+          }
+        }
+        tfMod = T;
+        return T;
+      }).catch(e => { tfPromise = null; throw e; });
+    }
+    return tfPromise;
+  }
+
+  let activePipe = null; // { pair, pipe } — hanya satu model di memori
+  const loadingPairs = new Map();
+  let loadChain = Promise.resolve();
+  function releasePipe(pipe) {
+    if (!pipe) return;
+    try {
+      if (typeof pipe.dispose === 'function') { pipe.dispose(); return; }
+      if (pipe.model && typeof pipe.model.dispose === 'function') pipe.model.dispose();
+    } catch (_) {}
+  }
+  function offlineEnsure(pair) {
+    if (!offlineModels[pair]) return Promise.reject(new Error(OFFLINE_PAIR_ERR));
+    if (!offlineSupported()) return Promise.reject(new Error(OFFLINE_UNSUPPORTED_ERR));
+    if (activePipe && activePipe.pair === pair) return Promise.resolve(activePipe.pipe);
+    if (loadingPairs.has(pair)) return loadingPairs.get(pair);
+    const prev = loadChain;
+    let release;
+    loadChain = new Promise(r => { release = r; });
+    const job = (async () => {
+      try { await prev; } catch (_) {}
+      if (activePipe && activePipe.pair === pair) return activePipe.pipe;
+      startOffline(pair);
+      let pipe;
+      try {
+        const T = await loadTransformers();
+        const info = offlineModels[pair];
+        pipe = await T.pipeline('translation', info.id, {
+          dtype: 'q8', device: 'wasm',
+          progress_callback: ev => onOfflineProgress(pair, ev)
+        });
+      } catch (e) {
+        const msg = friendlyOfflineError(e);
+        failOffline(pair, msg);
+        const err = new Error(msg);
+        err.cause = e;
+        throw err;
+      }
+      const old = activePipe;
+      activePipe = { pair, pipe };
+      if (old && old.pipe !== pipe) releasePipe(old.pipe);
+      finishOffline(pair);
+      return pipe;
+    })();
+    const tracked = job.finally(() => {
+      if (loadingPairs.get(pair) === tracked) loadingPairs.delete(pair);
+      release();
+    });
+    loadingPairs.set(pair, tracked);
+    return tracked;
+  }
+
+  async function offlineCacheEntries(id) {
+    if (!offlineSupported() || typeof caches.has !== 'function') return null;
+    if (!(await caches.has(OFFLINE_CACHE))) return [];
+    const cache = await caches.open(OFFLINE_CACHE);
+    const keys = await cache.keys();
+    return keys.filter(r => r && typeof r.url === 'string' && r.url.includes(id));
+  }
+  async function offlineStatus(pair) {
+    const info = offlineModels[pair];
+    if (!info) return 'unsupported';
+    if (!offlineSupported()) return 'unsupported';
+    try {
+      const entries = await offlineCacheEntries(info.id);
+      if (!entries || !entries.length) return 'empty';
+      const urls = entries.map(r => r.url);
+      const enc = urls.some(u => u.includes('encoder_model_quantized.onnx'));
+      const dec = urls.some(u => u.includes('decoder_model_merged_quantized.onnx'));
+      if (enc && dec) return 'ready';
+      return 'partial';
+    } catch (e) { return 'empty'; }
+  }
+  async function offlineDownload(pair) {
+    if (!offlineModels[pair]) throw new Error(OFFLINE_PAIR_ERR);
+    if (!offlineSupported()) throw new Error(OFFLINE_UNSUPPORTED_ERR);
+    await offlineEnsure(pair);
+    try {
+      if (typeof navigator !== 'undefined' && navigator.storage && typeof navigator.storage.persist === 'function') {
+        await navigator.storage.persist();
+      }
+    } catch (_) {}
+  }
+  async function offlineRemove(pair) {
+    const info = offlineModels[pair];
+    if (!info) return;
+    if (activePipe && activePipe.pair === pair) {
+      releasePipe(activePipe.pipe);
+      activePipe = null;
+    }
+    if (offState && offState.pair === pair) offState = null;
+    if (!offlineSupported()) return;
+    try {
+      if (typeof caches.has === 'function' && !(await caches.has(OFFLINE_CACHE))) return;
+      const cache = await caches.open(OFFLINE_CACHE);
+      const keys = await cache.keys();
+      await Promise.all(keys.filter(r => r && typeof r.url === 'string' && r.url.includes(info.id)).map(r => cache.delete(r)));
+    } catch (_) {}
+  }
+
+  function offlinePair(sl, tl) {
+    const s = String(sl || '').toLowerCase().trim();
+    const t = String(tl || '').toLowerCase().trim();
+    if (s === 'auto') {
+      if (t === 'id') return 'en-id';
+      if (t === 'en') return 'id-en';
+      throw new Error(OFFLINE_PAIR_ERR);
+    }
+    if (s === 'en' && t === 'id') return 'en-id';
+    if (s === 'id' && t === 'en') return 'id-en';
+    throw new Error(OFFLINE_PAIR_ERR);
+  }
+  const isClosePunct = ch => ch === '"' || ch === "'" || ch === '”' || ch === '’' || ch === ')' || ch === ']';
+  const isSentenceEnd = ch => ch === '.' || ch === '!' || ch === '?' || ch === '…';
+  function splitSentences(p) {
+    const out = [];
+    let start = 0;
+    for (let i = 0; i < p.length; i++) {
+      if (!isSentenceEnd(p[i])) continue;
+      let j = i + 1;
+      while (j < p.length && isClosePunct(p[j])) j++;
+      if (j < p.length && !/\s/.test(p[j])) { i = j - 1; continue; }
+      out.push(p.slice(start, j));
+      while (j < p.length && /\s/.test(p[j])) j++;
+      start = j;
+      i = j - 1;
+    }
+    if (start < p.length) out.push(p.slice(start));
+    return out.map(s => s.trim()).filter(Boolean);
+  }
+  function hardSplitWords(s, max) {
+    const out = [];
+    const words = s.split(/\s+/).filter(Boolean);
+    let cur = '';
+    for (let w of words) {
+      while (w.length > max) {
+        if (cur) { out.push(cur); cur = ''; }
+        out.push(w.slice(0, max));
+        w = w.slice(max);
+      }
+      if (!w) continue;
+      if (!cur) cur = w;
+      else if (cur.length + 1 + w.length <= max) cur += ' ' + w;
+      else { out.push(cur); cur = w; }
+    }
+    if (cur) out.push(cur);
+    return out;
+  }
+  function paragraphChunks(p, max) {
+    // Satu kalimat = satu panggilan pipeline (OPUS-MT rawan merge/hilang bila digabung).
+    const chunks = [];
+    for (const sen of splitSentences(p)) {
+      if (sen.length > max) {
+        for (const piece of hardSplitWords(sen, max)) chunks.push(piece);
+      } else {
+        chunks.push(sen);
+      }
+    }
+    return chunks;
+  }
+  function pipeTranslation(r) {
+    const x = Array.isArray(r) ? r[0] : r;
+    if (x && typeof x === 'object') {
+      const v = x.translation_text !== undefined ? x.translation_text
+        : x.generated_text !== undefined ? x.generated_text : x.text;
+      return String(v == null ? '' : v).trim();
+    }
+    return String(x == null ? '' : x).trim();
+  }
+  async function offlineText(pipe, text) {
+    const src = String(text == null ? '' : text);
+    if (!src.trim()) return src;
+    const paras = src.split(/\n+/);
+    const done = [];
+    for (const raw of paras) {
+      const para = raw.trim();
+      if (!para) continue;
+      const chunks = paragraphChunks(para, OFFLINE_MAX);
+      const parts = [];
+      for (const ch of chunks) {
+        if (!ch.trim()) continue;
+        const res = await pipe(ch);
+        const tr = pipeTranslation(res);
+        if (!tr) throw new Error('Model offline mengembalikan hasil kosong');
+        parts.push(tr);
+      }
+      if (parts.length) done.push(parts.join(' '));
+    }
+    return done.length ? done.join('\n') : src;
+  }
+  async function offlineBatch(texts, sl, tl) {
+    const list = Array.isArray(texts) ? texts : [texts];
+    const s = String(sl || '').toLowerCase().trim();
+    const t = String(tl || '').toLowerCase().trim();
+    if (s && s === t && s !== 'auto') return list.map(x => String(x == null ? '' : x));
+    if (!offlineSupported()) throw new Error(OFFLINE_UNSUPPORTED_ERR);
+    const pair = offlinePair(s, t);
+    const pipe = await offlineEnsure(pair);
+    const out = [];
+    for (const item of list) {
+      const src = String(item == null ? '' : item);
+      if (!src.trim()) { out.push(src); continue; }
+      out.push(await offlineText(pipe, src));
+    }
+    return out;
+  }
+
   // ---------- cache, fallback, dan antrean ----------
-  const tagOf = cfg => cfg.engine !== 'ai' ? '' : 'ai:' + cfg.provider + ':' + cfg.model + ':' + cfg.baseUrl;
+  const tagOf = cfg => cfg.engine === 'offline' ? 'offline' : cfg.engine !== 'ai' ? '' : 'ai:' + cfg.provider + ':' + cfg.model + ':' + cfg.baseUrl;
   const ck = (tag, t, sl, tl) => tag ? tag + '|' + key(t, sl, tl) : key(t, sl, tl);
   let lastFb = 0;
-  function emitFallback(e) {
-    try { console.warn('[Terjemahan AI] gagal, memakai Google:', e && e.message || e); } catch (_) {}
+  function emitFallback(e, engine) {
+    try { console.warn('[Terjemahan] gagal, memakai Google:', e && e.message || e); } catch (_) {}
     if (Date.now() - lastFb < 12000) return; lastFb = Date.now();
     try {
-      if (typeof window !== 'undefined' && window.dispatchEvent) window.dispatchEvent(new CustomEvent('jb-tr-fallback', { detail: { message: String(e && e.message || e) } }));
+      const detail = { message: String(e && e.message || e) };
+      if (engine) detail.engine = engine;
+      if (typeof window !== 'undefined' && window.dispatchEvent) window.dispatchEvent(new CustomEvent('jb-tr-fallback', { detail }));
     } catch (_) {}
   }
   async function googleGroup(texts, sl, tl) {
     return { res: await googleBatch(texts, sl, tl), tags: [''] };
   }
   async function translateGroup(cfg, texts, sl, tl) {
+    if (cfg.engine === 'offline') {
+      try {
+        const res = await offlineBatch(texts, sl, tl);
+        return { res, tags: ['offline'] };
+      } catch (e) {
+        if (!cfg.fallback) throw e;
+        emitFallback(e, 'offline');
+        const out = await googleBatch(texts, sl, tl);
+        return { res: out, tags: [''] };
+      }
+    }
     if (cfg.engine !== 'ai') return googleGroup(texts, sl, tl);
     const tag = tagOf(cfg);
     try {
@@ -452,18 +820,24 @@ const Tr = (() => {
       const still = [];
       need.forEach((i, n) => { if (cached[n] !== undefined && good(cached[n])) { out[i] = cached[n]; mem.set(ck(tag, texts[i], sl, tl), cached[n]); onPart && onPart(i, cached[n], true); } else still.push(i); });
       // kelompokkan
+      const isOffline = cfg.engine === 'offline';
       const maxChars = cfg.engine === 'ai' ? AI_MAX_CHARS : MAX;
       const maxTexts = cfg.engine === 'ai' ? AI_MAX_TEXTS : 100;
       const groups = []; let g = [], len = 0;
-      for (const i of still) {
-        const L = Math.min(texts[i].length, MAX);
-        if (g.length && (len + L > maxChars || g.length >= maxTexts)) { groups.push(g); g = []; len = 0; }
-        g.push(i); len += L + 2;
+      if (isOffline) {
+        // Offline: satu teks per panggilan pipeline agar hemat RAM
+        still.forEach(i => groups.push([i]));
+      } else {
+        for (const i of still) {
+          const L = Math.min(texts[i].length, MAX);
+          if (g.length && (len + L > maxChars || g.length >= maxTexts)) { groups.push(g); g = []; len = 0; }
+          g.push(i); len += L + 2;
+        }
+        if (g.length) groups.push(g);
       }
-      if (g.length) groups.push(g);
       let err = null;
       const run = async (grp) => {
-        const inputs = grp.map(i => texts[i].length > MAX ? texts[i].slice(0, MAX) : texts[i]);
+        const inputs = grp.map(i => (!isOffline && texts[i].length > MAX) ? texts[i].slice(0, MAX) : texts[i]);
         const r = await translateGroup(cfg, inputs, sl, tl);
         const res = r.res;
         const pairs = [];
@@ -478,8 +852,8 @@ const Tr = (() => {
         });
         if (pairs.length) DB.putMany('tr', pairs);
       };
-      // AI: dua permintaan bersamaan agar tidak mudah kena batas; Google: tiga.
-      const workers = cfg.engine === 'ai' ? 2 : 3;
+      // Offline: satu worker berurutan; AI: dua permintaan bersamaan; Google: tiga.
+      const workers = isOffline ? 1 : cfg.engine === 'ai' ? 2 : 3;
       let gi = 0;
       const worker = async () => { while (gi < groups.length) { const grp = groups[gi++]; try { await run(grp); } catch (e) { err = e; grp.forEach(i => onPart && onPart(i, null, false, e)); } } };
       await Promise.all(Array.from({ length: workers }, () => worker()));
@@ -504,8 +878,27 @@ const Tr = (() => {
   }
 
   async function clearCache() { mem.clear(); await DB.clear('tr'); }
+  // Deteksi lokal en/id berbasis stopword untuk mesin offline (tanpa jaringan)
+  const STOP_EN = new Set(('the and of to in is that it was for with as on are this be by from at or an but not you have had they their his her she he we our i my me will would can could should has been were which who when what where how there then than so if into about more one all no do does did up out over also after before because while though through just very only some any these those such own same too now').split(' '));
+  const STOP_ID = new Set(('yang dan di ke dari ini itu dengan untuk pada adalah dalam tidak akan juga oleh sebagai karena jika maka bisa telah sudah sedang masih ada atau tetapi namun saat ketika setelah sebelum sehingga agar supaya tentang atas bawah antara para sang si kami kita saya aku kamu anda dia ia mereka nya pun lah kah tak bukan belum harus dapat lebih paling sangat sekali hanya saja semua setiap beberapa banyak sedikit lain sendiri sana sini situ begitu seperti bagai pula lagi kembali lalu kemudian sebab meskipun walaupun bahwa demi bagi hingga sampai sejak selama tanpa terhadap kepada melalui secara merupakan berada memiliki membuat menjadi melakukan').split(' '));
+  function detectLocal(texts) {
+    const list = Array.isArray(texts) ? texts : [texts];
+    const src = list.slice(0, 8).map(x => String(x == null ? '' : x)).join(' ').toLowerCase();
+    const words = src.match(/[a-z]+/g) || [];
+    let en = 0, id = 0;
+    for (const w of words) {
+      if (STOP_EN.has(w)) en++;
+      if (STOP_ID.has(w)) id++;
+    }
+    if (en > id) return 'en';
+    if (id > en) return 'id';
+    return null;
+  }
   // mengenali bahasa asli dari beberapa contoh teks
   async function detect(texts) {
+    if (config().engine === 'offline') {
+      try { return detectLocal(texts); } catch (e) { return null; }
+    }
     try {
       const body = new URLSearchParams(); texts.slice(0, 8).forEach(t => body.append('q', t.slice(0, 300)));
       const r = await fetchT('https://translate.googleapis.com/translate_a/t?client=gtx&sl=auto&tl=en&dt=t', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' }, body }, 10000);
@@ -521,7 +914,8 @@ const Tr = (() => {
     const sample = 'The old lighthouse still guided ships through the fog, though no one remembered who had built it.';
     const t0 = Date.now();
     try {
-      const res = cfg.engine === 'ai' ? (await aiBatch(cfg, [sample], 'en', 'id'))[0] : (await googleMany([sample], 'en', 'id'))[0];
+      const res = cfg.engine === 'offline' ? (await offlineBatch([sample], 'en', 'id'))[0]
+        : cfg.engine === 'ai' ? (await aiBatch(cfg, [sample], 'en', 'id'))[0] : (await googleMany([sample], 'en', 'id'))[0];
       if (!good(res)) throw new Error('Tidak ada hasil terjemahan');
       return { ok: true, ms: Date.now() - t0, engine: cfg.engine, sample, result: res };
     } catch (e) {
@@ -534,6 +928,7 @@ const Tr = (() => {
 
   return {
     detect, many, one: (t, sl = 'en', tl = 'id') => many([t], null, sl, tl).then(r => r[0]), lookup, clearCache, test, listModels,
+    offlineModels, offlineStatus, offlineDownload, offlineRemove, offlineState,
     presets: PRESETS, order: ORDER, config, summary, syncNative: syncNow,
     setEngine: v => persist({ engine: v }), setProvider: id => persist({ provider: id }), setKey: v => persist({ apiKey: v }),
     setModel: v => persist({ model: v }), setBaseUrl: v => persist({ baseUrl: v }), setFallback: v => persist({ fallback: !!v })
