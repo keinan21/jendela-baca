@@ -113,7 +113,7 @@ class ReaderView {
         det.appendChild(this._links(b.links)); d.appendChild(det);
       } else {
         const s = document.createElement('span'); s.className = 'tx'; s.textContent = b.x; d.appendChild(s);
-        if (this.needTr()) d.classList.add('pending');
+        if (this.needTr() && b.t !== 'pre') d.classList.add('pending');
         if (b.links) d.appendChild(this._links(b.links));
       }
       const m = this.marks.get(i);
@@ -150,15 +150,15 @@ class ReaderView {
     this.els.forEach((d, i) => {
       const s = d.querySelector('.tx'); if (!s) return;
       s.textContent = this._txt(i);
-      d.classList.toggle('pending', this.needTr() && !this.tr[i]);
+      d.classList.toggle('pending', this.needTr() && !this.tr[i] && this.blocks[i].t !== 'pre');
       const o = d.querySelector('.orig'); if (o) { o.remove(); }
     });
     this.scrollToBlock(a.i, false, a.off);
-    if (this.needTr() && this.tr.filter(Boolean).length < this.blocks.filter(b => b.x).length) this._translateAll(a.i, this.gen);
+    if (this.needTr() && this.tr.filter(Boolean).length < this.blocks.filter(b => b.x && b.t !== 'pre').length) this._translateAll(a.i, this.gen);
     else this.o.onStatus && this.o.onStatus(this.needTr() ? 'Bagian ini sudah diterjemahkan' : '', 'done');
   }
   toggleOrig(i) {
-    const d = this.els[i]; if (!d) return; const b = this.blocks[i]; if (!b.x) return;
+    const d = this.els[i]; if (!d) return; const b = this.blocks[i]; if (!b.x || b.t === 'pre') return;
     const o = d.querySelector('.orig');
     if (o) { o.remove(); return; }
     const box = document.createElement('span'); box.className = 'orig';

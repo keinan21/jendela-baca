@@ -1,1 +1,1 @@
-{"versionCode":13,"versionName":"1.12","url":"https://github.com/keinan21/jendela-baca/releases/latest/download/jendela-baca.apk","notes":"Terjemahan offline OPUS-MT (Inggris ↔ Indonesia) untuk halaman baca web, perbaikan tampilan gambar dan sampul buku, serta pembaruan web v19."}
+{"versionCode": 14, "versionName": "1.13", "url": "https://github.com/keinan21/jendela-baca/releases/latest/download/jendela-baca.apk", "notes": "Ekstraksi gambar tertanam dari halaman PDF, deteksi blok kode PDF/Markdown/HTML, dan pembaruan web v20."}

@@ -1,5 +1,5 @@
 /* Jendela Baca — aplikasi utama */
-const VERSION = 19, VERSION_DATE = '27 Des 2026';
+const VERSION = 20, VERSION_DATE = '28 Des 2026';
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -586,7 +586,7 @@ async function openBook(id) {
     statusSet('#rdStatus', 'Buku tidak bisa dibuka: ' + e.message, 'warn');
   }
 }
-function applyReaderLayout() { if (!rv || !rv.doc) return; const a = rv.anchor(); rv.render(); rv.els.forEach((d, i) => { const s = d.querySelector('.tx'); if (s && rv.needTr() && rv.tr[i]) { s.textContent = rv.tr[i]; d.classList.remove('pending'); } else if (s && rv.needTr() && !rv.tr[i]) d.classList.add('pending'); }); rv.scrollToBlock(a.i, false); renderSide(); }
+function applyReaderLayout() { if (!rv || !rv.doc) return; const a = rv.anchor(); rv.render(); rv.els.forEach((d, i) => { const s = d.querySelector('.tx'); if (s && rv.needTr() && rv.tr[i]) { s.textContent = rv.tr[i]; d.classList.remove('pending'); } else if (s && rv.needTr() && !rv.tr[i] && rv.blocks[i].t !== 'pre') d.classList.add('pending'); }); rv.scrollToBlock(a.i, false); renderSide(); }
 function readerProgress(sec, blk, frac) {
   if (!book || !rv.doc) return;
   const n = rv.doc.sections.length;
